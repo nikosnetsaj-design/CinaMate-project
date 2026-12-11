@@ -2192,6 +2192,22 @@ const itUi = {
   "EditItemSheet.facoltativo": "Facoltativo",
   "EditItemSheet.piu_dettagli": "Più dettagli",
   "EditItemSheet.genere_dove_note": "genere, dove, note…",
+  "ItemDetailSheet.collezione": "Collezione",
+  "CollectionGrid.film": "Film",
+  "CollectionGrid.serie": "Serie",
+  "CollectionGrid.anime": "Anime",
+  "CollectionGrid.documentario": "Documentario",
+  "CollectionGrid.apri": "Apri {v0}",
+  "CollectionGrid.apri_la_scheda_di": "Apri la scheda di {v0}",
+  "CollectionGrid.vedi_scheda": "Vedi scheda",
+  "CollectionGrid.st": " · {v0} st.",
+  "CollectionGrid.sei_qui": "Sei qui",
+  "CollectionGrid.anche_in_questa_storia": "Anche in questa storia",
+  "CollectionGrid.collezione": "Collezione",
+  "CollectionGrid.visti": "visti",
+  "CollectionGrid.continua_con": "Continua con",
+  "ItemDetailSheet.fa_parte_di_una": "Fa parte di una collezione",
+  "ItemDetailSheet.titoli_nella_stessa_storia": "{v0} titoli nella stessa storia",
 } as const;
 
 export default itUi;

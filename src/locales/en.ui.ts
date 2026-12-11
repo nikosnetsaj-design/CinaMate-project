@@ -2194,6 +2194,22 @@ const enUi: Record<keyof typeof itUi, string> = {
   "EditItemSheet.facoltativo": "Optional",
   "EditItemSheet.piu_dettagli": "More details",
   "EditItemSheet.genere_dove_note": "genre, where, notes…",
+  "ItemDetailSheet.collezione": "Collection",
+  "CollectionGrid.film": "Film",
+  "CollectionGrid.serie": "Series",
+  "CollectionGrid.anime": "Anime",
+  "CollectionGrid.documentario": "Documentary",
+  "CollectionGrid.apri": "Open {v0}",
+  "CollectionGrid.apri_la_scheda_di": "Open the page for {v0}",
+  "CollectionGrid.vedi_scheda": "See page",
+  "CollectionGrid.st": " · {v0} seasons",
+  "CollectionGrid.sei_qui": "You are here",
+  "CollectionGrid.anche_in_questa_storia": "Also in this story",
+  "CollectionGrid.collezione": "Collection",
+  "CollectionGrid.visti": "watched",
+  "CollectionGrid.continua_con": "Continue with",
+  "ItemDetailSheet.fa_parte_di_una": "Part of a collection",
+  "ItemDetailSheet.titoli_nella_stessa_storia": "{v0} titles in the same story",
 };
 
 export default enUi;

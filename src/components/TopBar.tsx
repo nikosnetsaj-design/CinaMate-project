@@ -12,6 +12,7 @@ import { useVisibleItems } from "../lib/useVisibleItems";
 import { useUpcoming } from "../lib/useUpcoming";
 import { effectiveUrl, hostLabel, withProtocol } from "../lib/linkHost";
 import { clearTmdbCaches } from "../lib/tmdb";
+import { clearFranchiseCache } from "../lib/useFranchise";
 import { countdown, dayLabel } from "../lib/format";
 import { BellIcon, ChevronRightIcon, DotsIcon, GearIcon, GlobeIcon, LinkIcon, MoonIcon, PeopleIcon, PersonIcon, ServicesIcon, PlusIcon, PulseIcon, RefreshIcon, SunIcon } from "./icons";
 import { statusLabel, t } from "../lib/i18n";
@@ -384,6 +385,7 @@ export function QuickMenu() {
               hint={t("menu.refresh.hint")}
               onClick={() => {
                 clearTmdbCaches();
+                clearFranchiseCache();
                 setOpen(false);
                 pushToast("success", t("menu.refresh.done"));
               }}
