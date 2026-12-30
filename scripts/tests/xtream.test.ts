@@ -11,6 +11,8 @@ const x = await import("../../src/lib/xtream.ts");
 const m = await import("../../src/lib/xtreamMatch.ts");
 const catalog = await import("../../src/lib/xtreamCatalog.ts");
 const { findOnXtream } = await import("../../src/player/findOnXtream.ts");
+const { resolvePlayable } = await import("../../src/player/resolveSource.ts");
+const { buildPlayerCatalog } = await import("../../src/player/fromLibrary.ts");
 const { useXtream } = await import("../../src/store/useXtream.ts");
 const { useSettings } = await import("../../src/store/useSettings.ts");
 
@@ -356,6 +358,46 @@ console.log("— «Riproduci» cerca nel server");
   check("due giorni dopo l'elenco si riscarica da solo", later.kind === "trovato" && later.url.endsWith("/600.mp4"), JSON.stringify(later));
 }
 
+console.log("— Chi viene prima");
+{
+  const film = (over = {}) => ({ id: "t1", title: "Il padrino", kind: "film", year: 1972, tmdbId: 238, tmdbMediaType: "movie", links: [], seen: 0, runtime: 175, ...over }) as any;
+  const noSource = () => ({ subtitles: [], markers: [] });
+  const HOME = "https://casa.test/film/{titolo}.m3u8";
+  const xtream = { account: account() };
+  /** Il server Xtream ha un film solo; quello di casa risponde a tutto. */
+  const world = (panelIsUp: boolean) => (url: URL) => {
+    if (url.host === "casa.test") return { status: 200, body: "" };
+    if (!panelIsUp) return refuse;
+    return url.searchParams.get("action") === "get_vod_streams" ? [{ stream_id: 501, name: "IT - Il Padrino (1972)", container_extension: "mp4", category_id: "1" }] : [];
+  };
+  const toHome = () => calls.filter((c) => c.includes("casa.test")).length;
+  const resolve = (item: any, options = {}) => resolvePlayable(item, noSource, [HOME], { xtream, ...options });
+
+  catalog.forgetCatalog();
+  serve(world(true));
+  const pinned = await resolve(film({ links: ["https://mio.test/padrino.m3u8"] }));
+  check("il link messo da te vince, senza chiedere niente a nessuno", pinned.source?.url === "https://mio.test/padrino.m3u8" && calls.length === 0, JSON.stringify(calls));
+  const found = await resolve(film());
+  check("poi Xtream, prima degli indirizzi da provare", found.source?.via === "xtream" && found.source.url.endsWith("/501.mp4") && found.source.format === "file" && toHome() === 0, JSON.stringify(found.source));
+  const elsewhere = await resolve(film({ id: "t2", title: "Un film di casa", year: 2001, tmdbId: undefined }));
+  check("se non c'è, il tuo server", elsewhere.source?.via === "modello" && elsewhere.source.url.startsWith("https://casa.test/film/") && elsewhere.xtream?.kind === "non-trovato", JSON.stringify(elsewhere));
+
+  catalog.forgetCatalog();
+  serve(world(false));
+  const down = await resolve(film());
+  check("Xtream spento non blocca gli altri, e si sa che era spento", down.source?.via === "modello" && down.xtream?.kind === "errore", JSON.stringify(down));
+  serve(world(true));
+  const without = await resolve(film(), { xtream: undefined });
+  check("senza account non si chiama", without.source?.via === "modello" && without.xtream === undefined && !calls.some((c) => c.startsWith(SERVER)));
+
+  const shelf = [film(), film({ id: "t2", title: "Un film", tmdbId: 1 }), film({ id: "s1", title: "Saga 1", tmdbId: 2, collectionId: 9 }), film({ id: "s2", title: "Saga 2", tmdbId: 3, collectionId: 9 })];
+  check("senza account un titolo senza indirizzo non è nel lettore", buildPlayerCatalog(shelf, noSource).length === 0);
+  const searchable = buildPlayerCatalog(shelf, noSource, null, [], true);
+  check("con l'account ci sono tutti", searchable.length === 4 && searchable.every((c) => c.manifestUrl === ""));
+  const chained = searchable.filter((c) => c.nextInSaga).map((c) => `${c.id}→${c.nextInSaga?.id}`);
+  check("dopo un film parte da solo il seguito, non uno qualsiasi", same(chained, ["s1→s2"]), chained.join(" "));
+}
+
 console.log("— L'account sul dispositivo");
 {
   const profile = { expiresAt: null, maxConnections: 1, activeConnections: 0, formats: ["m3u8"] };
@@ -371,6 +413,20 @@ console.log("— L'account sul dispositivo");
   check("cambiare server sì: i numeri sono i suoi", useXtream.getState().favourites.length === 0 && same(useXtream.getState().picks, {}));
   useXtream.getState().disconnect();
   check("scollegare cancella le credenziali", !store.has("cinemate:xtream:v1") && useXtream.getState().account === null);
+
+  // Quello che è salvato può essere rovinato: si tiene il buono e non si inventa il resto.
+  const reopen = async (saved: unknown) => {
+    store.set("cinemate:xtream:v1", typeof saved === "string" ? saved : JSON.stringify(saved));
+    const fresh = await import(`../../src/store/useXtream.ts?prova=${Math.random()}`);
+    return fresh.useXtream.getState();
+  };
+  const dirty = await reopen({ account: account(), profile: "?", searchOnPlay: "sì", favourites: ["10", 3, null], picks: { t1: { kind: "film", id: "502", name: "x", group: "", ext: "mkv" }, t2: { kind: "canale" }, t3: 4 } });
+  check("un dato rovinato non scollega l'account", dirty.account?.username === "mario" && dirty.profile === null && dirty.searchOnPlay === true && dirty.openOutside === false);
+  check("restano solo le scelte leggibili", same(dirty.favourites, ["10"]) && same(Object.keys(dirty.picks), ["t1"]));
+  const halved = await reopen({ account: { server: SERVER, username: "mario" }, favourites: ["10"] });
+  check("un account a metà è nessun account", halved.account === null && halved.favourites.length === 0);
+  check("un archivio illeggibile pure", (await reopen("{rotto")).account === null);
+  store.delete("cinemate:xtream:v1");
 
   const { readFileSync } = await import("node:fs");
   const backup = readFileSync(new URL("../../src/lib/backup.ts", import.meta.url), "utf8");
