@@ -110,6 +110,9 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  // Whoever asks for a fresh copy wants the server's answer, not ours: this is
+  // how the page finds out that a newer version has been published.
+  if (request.cache === 'no-store') return;
 
   const url = new URL(request.url);
 
@@ -137,9 +140,24 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+/**
+ * The same navigation, but asking the server instead of the browser's own HTTP
+ * cache. GitHub Pages lets a page be reused for ten minutes, and after a release
+ * the old one asks for files that no longer exist: "network first" has to mean
+ * the network.
+ */
+function revalidated(request) {
+  try {
+    return new Request(request, { cache: 'no-cache' });
+  } catch {
+    // A browser that won't rebuild a navigation request still gets its page.
+    return request;
+  }
+}
+
 async function networkFirst(request) {
   try {
-    const response = await fetch(request);
+    const response = await fetch(revalidated(request));
     // Only the shell is kept, under one key: caching every navigated URL would
     // store the same document once per route the user happens to visit.
     if (response.ok) {

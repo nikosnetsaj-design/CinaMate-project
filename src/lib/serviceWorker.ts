@@ -37,8 +37,10 @@ export const useServiceWorker = create<ServiceWorkerState>((set) => ({
     updateRequested = true;
     // The worker calls skipWaiting, and the controllerchange listener below
     // does the reload — reloading here would race the swap and could come back
-    // on the old version anyway.
-    if (waitingWorker) waitingWorker.postMessage("skip-waiting");
+    // on the old version anyway. By the time someone presses the button, though,
+    // it has usually taken over on its own (sw.js doesn't wait to be asked), and
+    // no further event is coming: then the reload is ours to do.
+    if (waitingWorker?.state === "installed") waitingWorker.postMessage("skip-waiting");
     else window.location.reload();
   },
 }));
@@ -82,6 +84,10 @@ export function registerServiceWorker() {
   // A worker registered from the dev server would cache a shell that Vite is
   // about to rebuild, and then serve it back over the live one.
   if (import.meta.env.DEV) return;
+
+  // A page or a sheet that the server no longer has, because a newer version was
+  // published while this one was open. index.html finds out; the prompt says it.
+  window.addEventListener("cinemate:newer", () => useServiceWorker.setState({ updateReady: true }));
 
   window.addEventListener("load", () => {
     const url = `${import.meta.env.BASE_URL}sw.js`;
