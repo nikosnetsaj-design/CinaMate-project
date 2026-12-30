@@ -89,7 +89,7 @@ console.log("— Gli elenchi salvati");
 {
   const account = { ...file.login, id: "f1", via: "file" as const };
   check("prima del file non c'è niente, e si dice cosa fare", (await reason(catalog.loadChannels(account))) === "elenco-mancante");
-  catalog.saveFileCatalog(account, file);
+  check("gli elenchi si dicono salvati quando lo sono tutti", await catalog.saveFileCatalog(account, file));
 
   const realNow = Date.now;
   Date.now = () => realNow() + 400 * 86_400_000;

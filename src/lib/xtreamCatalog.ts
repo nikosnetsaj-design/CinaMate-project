@@ -111,13 +111,20 @@ export async function savedTitles(account: XtreamAccount, kind: "film" | "serie"
   return (await (kind === "film" ? movies : series).get(account.id))?.data ?? [];
 }
 
-/** Gli elenchi di un file al posto di quelli del server, o di quelli del file di prima. */
-export function saveFileCatalog(account: XtreamAccount, file: PlaylistFile): void {
+/**
+ * Gli elenchi di un file al posto di quelli del server, o di quelli del file di
+ * prima. Finisce quando sono sul disco, perché al server non si possono
+ * richiedere. Falso se non ci stanno: valgono finché la pagina resta aperta.
+ */
+export async function saveFileCatalog(account: XtreamAccount, file: PlaylistFile): Promise<boolean> {
   const at = Date.now();
-  channels.set(account.id, { at, data: file.live }, TTL.forever);
-  movies.set(account.id, { at, data: file.movies }, TTL.forever);
-  series.set(account.id, { at, data: file.series }, TTL.forever);
-  fileEpisodes.set(account.id, file.episodes);
+  const kept = await Promise.all([
+    channels.save(account.id, { at, data: file.live }, TTL.forever),
+    movies.save(account.id, { at, data: file.movies }, TTL.forever),
+    series.save(account.id, { at, data: file.series }, TTL.forever),
+    fileEpisodes.save(account.id, file.episodes),
+  ]);
+  return kept.every(Boolean);
 }
 
 export async function loadSeriesDetails(account: XtreamAccount, seriesId: string, fresh = false): Promise<XtreamSeriesDetails> {

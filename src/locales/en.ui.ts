@@ -2355,6 +2355,7 @@ const enUi: Record<keyof typeof itUi, string> = {
   "XtreamSettings.poi_sceglilo_altri": "Then come back here and choose it.",
   "XtreamSettings.leggo_l_elenco": "Reading the list… {v0}%",
   "XtreamSettings.elenco_letto": "List read.",
+  "XtreamSettings.elenco_non_conservato": "List read, but this device can't keep it: you'll have to choose it again when you reopen CineMate.",
   "XtreamSettings.con_un_ponte": "With your own bridge",
   "XtreamSettings.con_un_ponte_testo": "A small free program you put on Cloudflare. You set it up once, then channels and movies play inside CineMate. It sees your username and password: only use one of your own.",
   "XtreamSettings.nascondi_come": "Hide the instructions",

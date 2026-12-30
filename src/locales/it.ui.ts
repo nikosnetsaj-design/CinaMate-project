@@ -2353,6 +2353,7 @@ const itUi = {
   "XtreamSettings.poi_sceglilo_altri": "Poi torna qui e sceglilo.",
   "XtreamSettings.leggo_l_elenco": "Leggo l'elenco… {v0}%",
   "XtreamSettings.elenco_letto": "Elenco letto.",
+  "XtreamSettings.elenco_non_conservato": "Elenco letto, ma questo dispositivo non riesce a conservarlo: quando riapri CineMate andrà scelto di nuovo.",
   "XtreamSettings.con_un_ponte": "Con un ponte tuo",
   "XtreamSettings.con_un_ponte_testo": "Un piccolo programma gratuito che metti tu su Cloudflare. Si prepara una volta, poi canali e film partono dentro CineMate. Vede utente e password: usane solo uno tuo.",
   "XtreamSettings.nascondi_come": "Nascondi le istruzioni",

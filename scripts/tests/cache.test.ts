@@ -37,6 +37,32 @@ const settle = () => new Promise((r) => setTimeout(r, 60));
   check("sopravvive al ricaricamento", got?.t === "Heat", JSON.stringify(got));
 }
 
+// 2-bis. Quello che la rete non può ridare: `save` dice quando è al sicuro, e se non lo è.
+{
+  const order: string[] = [];
+  const open = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<typeof open>) {
+    const tx = open.apply(this, args);
+    tx.addEventListener("complete", () => order.push("sul disco"));
+    return tx;
+  };
+  const kept = await new TieredCache<string>("attesa", TTL.forever).save("1", "elenco");
+  order.push("risposta");
+  IDBDatabase.prototype.transaction = open;
+  check("save finisce quando il dato è sul disco, non prima", kept && order.join(", ") === "sul disco, risposta", order.join(", "));
+
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+    const request = put.apply(this, args);
+    this.transaction.abort();
+    return request;
+  };
+  const full = new TieredCache<string>("pieno", TTL.forever);
+  const refused = await full.save("1", "troppo grande");
+  IDBObjectStore.prototype.put = put;
+  check("se non ci sta lo dice, e intanto resta in memoria", !refused && (await full.get("1")) === "troppo grande" && (await new TieredCache<string>("pieno", TTL.forever).get("1")) === undefined);
+}
+
 // 3. Scaduto = assente.
 {
   const c = new TieredCache<number>("scadenza", 30); // 30ms
