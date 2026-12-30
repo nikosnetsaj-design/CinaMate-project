@@ -48,6 +48,8 @@ type Options = {
   togglePlay: () => void;
   /** Set false to leave the picture entirely alone (e.g. in the mini player). */
   enabled?: boolean;
+  /** Falso in diretta: il dito regola volume e luminosità, ma non sposta il tempo. */
+  seekable?: boolean;
 };
 
 function mmss(totalSec: number): string {
@@ -81,7 +83,7 @@ function volumeIsSettable(video: HTMLVideoElement | null): boolean {
 }
 
 export function usePlayerGestures(videoRef: React.RefObject<HTMLVideoElement | null>, options: Options) {
-  const { enabled = true } = options;
+  const { enabled = true, seekable = true } = options;
 
   const [brightness, setBrightness] = useState(1);
   const [feedback, setFeedback] = useState<GestureFeedback | null>(null);
@@ -167,7 +169,7 @@ export function usePlayerGestures(videoRef: React.RefObject<HTMLVideoElement | n
 
       if (drag.axis === 'seek') {
         const duration = optionsRef.current.getDuration();
-        if (!duration) return;
+        if (!seekable || !duration) return;
         const delta = (dx / rect.width) * SEEK_RANGE_SEC;
         const target = Math.max(0, Math.min(duration, drag.startTime + delta));
         drag.pendingSeek = target;
@@ -198,7 +200,7 @@ export function usePlayerGestures(videoRef: React.RefObject<HTMLVideoElement | n
       setBrightness(next);
       showFeedback({ kind: 'brightness', value: next, label: `${Math.round(next * 100)}%` });
     },
-    [enabled, showFeedback, videoRef]
+    [enabled, seekable, showFeedback, videoRef]
   );
 
   const onTouchEnd = useCallback(
@@ -222,7 +224,8 @@ export function usePlayerGestures(videoRef: React.RefObject<HTMLVideoElement | n
       if (!rect) return;
       const x = drag.startX - rect.left;
       const zone = rect.width * TAP_ZONE_RATIO;
-      const side: '' | 'left' | 'right' = x < zone ? 'left' : x > rect.width - zone ? 'right' : '';
+      // Senza un tempo da spostare non c'è un secondo tocco da aspettare.
+      const side: '' | 'left' | 'right' = !seekable ? '' : x < zone ? 'left' : x > rect.width - zone ? 'right' : '';
 
       // The middle of the picture toggles playback with no delay at all. Only
       // the two outer strips wait to see whether a second tap is coming, so
@@ -254,7 +257,7 @@ export function usePlayerGestures(videoRef: React.RefObject<HTMLVideoElement | n
       }, DOUBLE_TAP_MS);
       tapRef.current = { at: now, side, timer };
     },
-    [enabled, showFeedback]
+    [enabled, seekable, showFeedback]
   );
 
   const adjustBrightness = useCallback(

@@ -103,6 +103,21 @@ export default function ProgressBar({ currentTime, duration, bufferedEnd, skipMa
   );
 }
 
+/**
+ * In diretta la barra del tempo non ha niente da misurare: al suo posto c'è
+ * l'unica cosa vera da dire.
+ */
+export function LiveBar() {
+  return (
+    <div className="pv-progress-wrap">
+      <span className="pv-live">
+        <span className="pv-live-dot" aria-hidden="true" />
+        {t("player_ProgressBar.in_diretta")}
+      </span>
+    </div>
+  );
+}
+
 function formatTime(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);

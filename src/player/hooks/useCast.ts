@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import type { RefObject } from 'react';
+import type { MediaContent } from '../types';
 
 /*
  * Il minimo dell'SDK di Google Cast e di AirPlay che questo file usa davvero.
@@ -26,6 +27,7 @@ interface CastFramework {
 
 interface CastMediaInfo {
   metadata: { title?: string } | null;
+  streamType?: string;
 }
 
 interface CastLoadRequest {
@@ -54,10 +56,16 @@ declare global {
   }
 }
 
+/** Il tipo che il ricevitore si aspetta: senza, un file video lo legge come una playlist. */
+function contentTypeOf(content: Pick<MediaContent, 'manifestUrl' | 'format'>): string {
+  if (content.format !== 'file') return 'application/x-mpegurl';
+  return /\.mkv(?:[?#]|$)/i.test(content.manifestUrl) ? 'video/x-matroska' : 'video/mp4';
+}
+
 // The ref comes straight from useVideoPlayer's `useRef<HTMLVideoElement |
 // null>(null)`, so the null has to stay in the type: React 19 no longer
 // widens RefObject<T> to allow a null current.
-export function useCast(videoRef: RefObject<HTMLVideoElement | null>, manifestUrl: string | null, title: string) {
+export function useCast(videoRef: RefObject<HTMLVideoElement | null>, content: MediaContent) {
   const [castAvailable, setCastAvailable] = useState(false);
   const [castConnected, setCastConnected] = useState(false);
   const [castDeviceName, setCastDeviceName] = useState<string | null>(null);
@@ -133,15 +141,16 @@ export function useCast(videoRef: RefObject<HTMLVideoElement | null>, manifestUr
 
   const castMedia = useCallback((currentTimeSec: number) => {
     const media = window.chrome?.cast?.media;
-    if (!sessionRef.current || !manifestUrl || !media) return;
-    const mediaInfo = new media.MediaInfo(manifestUrl, 'application/x-mpegurl');
+    if (!sessionRef.current || !content.manifestUrl || !media) return;
+    const mediaInfo = new media.MediaInfo(content.manifestUrl, contentTypeOf(content));
     const metadata = new media.GenericMediaMetadata();
-    metadata.title = title;
+    metadata.title = content.title;
     mediaInfo.metadata = metadata;
+    if (content.live) mediaInfo.streamType = 'LIVE';
     const request = new media.LoadRequest(mediaInfo);
-    request.currentTime = currentTimeSec;
+    if (!content.live) request.currentTime = currentTimeSec;
     sessionRef.current.loadMedia(request);
-  }, [manifestUrl, title]);
+  }, [content]);
 
   // As soon as a cast session connects, hand off playback to the receiver
   // from the exact local timestamp, then pause locally — this is what makes

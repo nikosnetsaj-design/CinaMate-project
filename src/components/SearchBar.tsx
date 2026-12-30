@@ -5,12 +5,15 @@ export function SearchBar({
   value,
   onChange,
   placeholder = t("SearchBar.cerca_per_titolo_o"),
+  label = t("SearchBar.cerca_nella_libreria"),
   autoFocus = false,
   id,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Il nome del campo per chi non lo vede: cosa si sta cercando. */
+  label?: string;
   autoFocus?: boolean;
   id?: string;
 }) {
@@ -26,7 +29,7 @@ export function SearchBar({
         autoFocus={autoFocus}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        aria-label={t("SearchBar.cerca_nella_libreria")}
+        aria-label={label}
         className="field h-11 w-full rounded-full pl-11 pr-12"
       />
       {value && (

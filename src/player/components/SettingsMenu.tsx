@@ -46,6 +46,11 @@ type Props = {
    * significherebbe far cercare due volte la stessa cosa.
    */
   initialTab?: SettingsTab;
+  /**
+   * In diretta spariscono le voci che parlano di un titolo con un inizio e una
+   * fine: velocità, sigle da saltare, episodio dopo, «spegniti a fine episodio».
+   */
+  live?: boolean;
   onClose: () => void;
 };
 
@@ -82,7 +87,9 @@ export default function SettingsMenu(props: Props) {
             <button className={tab === 'quality' ? "active" : ''} onClick={() => setTab('quality')}>{t("player_SettingsMenu.qualita")}</button>
             <button className={tab === 'audio' ? "active" : ''} onClick={() => setTab('audio')}>{t("player_SettingsMenu.audio")}</button>
             <button className={tab === 'subtitles' ? "active" : ''} onClick={() => setTab('subtitles')}>{t("player_SettingsMenu.sottotitoli")}</button>
-            <button className={tab === 'speed' ? "active" : ''} onClick={() => setTab('speed')}>{t("player_SettingsMenu.velocita")}</button>
+            {!props.live && (
+              <button className={tab === 'speed' ? "active" : ''} onClick={() => setTab('speed')}>{t("player_SettingsMenu.velocita")}</button>
+            )}
             <button className={tab === 'general' ? "active" : ''} onClick={() => setTab('general')}>{t("player_SettingsMenu.generale")}</button>
           </div>
           <button className="pv-icon-btn" aria-label={t("player_SettingsMenu.chiudi_impostazioni")} onClick={props.onClose}><CloseIcon /></button>
@@ -248,38 +255,42 @@ export default function SettingsMenu(props: Props) {
 
         {tab === 'general' && (
           <div className="pv-settings-list">
-            <div className="pv-field">
-              <span>{t("player_SettingsMenu.salta_intro_e_sigle")}</span>
-              <div className="pv-field-options">
-                <button
-                  className={props.prefs.autoSkip === 'manual' ? "active" : ''}
-                  onClick={() => props.onUpdatePrefs({ autoSkip: 'manual' })}
-                >
-                  {t("player_SettingsMenu.chiedi")}
-                </button>
-                <button
-                  className={props.prefs.autoSkip === 'intro' ? "active" : ''}
-                  onClick={() => props.onUpdatePrefs({ autoSkip: 'intro' })}
-                >
-                  {t("player_SettingsMenu.intro_e_recap")}
-                </button>
-                <button
-                  className={props.prefs.autoSkip === 'all' ? "active" : ''}
-                  onClick={() => props.onUpdatePrefs({ autoSkip: 'all' })}
-                >
-                  {t("player_SettingsMenu.tutto")}
-                </button>
-              </div>
-            </div>
+            {!props.live && (
+              <>
+                <div className="pv-field">
+                  <span>{t("player_SettingsMenu.salta_intro_e_sigle")}</span>
+                  <div className="pv-field-options">
+                    <button
+                      className={props.prefs.autoSkip === 'manual' ? "active" : ''}
+                      onClick={() => props.onUpdatePrefs({ autoSkip: 'manual' })}
+                    >
+                      {t("player_SettingsMenu.chiedi")}
+                    </button>
+                    <button
+                      className={props.prefs.autoSkip === 'intro' ? "active" : ''}
+                      onClick={() => props.onUpdatePrefs({ autoSkip: 'intro' })}
+                    >
+                      {t("player_SettingsMenu.intro_e_recap")}
+                    </button>
+                    <button
+                      className={props.prefs.autoSkip === 'all' ? "active" : ''}
+                      onClick={() => props.onUpdatePrefs({ autoSkip: 'all' })}
+                    >
+                      {t("player_SettingsMenu.tutto")}
+                    </button>
+                  </div>
+                </div>
 
-            <label className="pv-toggle">
-              <input
-                type="checkbox"
-                checked={props.prefs.autoplayNext}
-                onChange={e => props.onUpdatePrefs({ autoplayNext: e.target.checked })}
-              />
-              {t("player_SettingsMenu.avvia_da_solo_il")}
-            </label>
+                <label className="pv-toggle">
+                  <input
+                    type="checkbox"
+                    checked={props.prefs.autoplayNext}
+                    onChange={e => props.onUpdatePrefs({ autoplayNext: e.target.checked })}
+                  />
+                  {t("player_SettingsMenu.avvia_da_solo_il")}
+                </label>
+              </>
+            )}
 
             {props.wakeLockSupported && (
               <label className="pv-toggle">
@@ -303,7 +314,7 @@ export default function SettingsMenu(props: Props) {
                 <button className={props.sleep.choice === null ? "active" : ''} onClick={props.sleep.cancel}>
                   {t("player_SettingsMenu.mai")}
                 </button>
-                {SLEEP_PRESETS.map(p => (
+                {SLEEP_PRESETS.filter(p => !props.live || p.value !== 'end-of-episode').map(p => (
                   <button
                     key={String(p.value)}
                     className={props.sleep.choice === p.value ? "active" : ''}

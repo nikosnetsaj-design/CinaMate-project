@@ -27,7 +27,10 @@ type Props = {
   onOpenEpisodes: () => void;
   /** Assente quando c'è un titolo solo da riprodurre. */
   hasEpisodes: boolean;
-  onOpenClip: () => void;
+  /** Assente in diretta: non c'è un punto da ritagliare. */
+  onOpenClip: (() => void) | null;
+  /** Falso in diretta, che ha una velocità sola. */
+  hasSpeed: boolean;
   /** Assente in coda alla libreria: niente da mandare dopo. */
   onNext: (() => void) | null;
   onToggleMini: () => void;
@@ -41,7 +44,7 @@ type Props = {
 };
 
 export default function ControlsBar({
-  player, progress, onOpenSettings, onOpenEpisodes, hasEpisodes, onOpenClip, onNext,
+  player, progress, onOpenSettings, onOpenEpisodes, hasEpisodes, onOpenClip, hasSpeed, onNext,
   onToggleMini, onToggleFullscreen, onNotice,
 }: Props) {
   return (
@@ -49,14 +52,18 @@ export default function ControlsBar({
       {progress}
 
       <div className="pv-actions">
-        <button type="button" className="pv-action" aria-label={t("player_ControlsBar.ritaglia")} onClick={onOpenClip}>
-          <ScissorsIcon />
-          <span>{t("player_ControlsBar.ritaglia")}</span>
-        </button>
-        <button type="button" className="pv-action" aria-label={t("player_ControlsBar.velocita_di_riproduzione")} onClick={() => onOpenSettings('speed')}>
-          <SpeedIcon />
-          <span>{t("player_ControlsBar.velocita")}{player.playbackRate}x)</span>
-        </button>
+        {onOpenClip && (
+          <button type="button" className="pv-action" aria-label={t("player_ControlsBar.ritaglia")} onClick={onOpenClip}>
+            <ScissorsIcon />
+            <span>{t("player_ControlsBar.ritaglia")}</span>
+          </button>
+        )}
+        {hasSpeed && (
+          <button type="button" className="pv-action" aria-label={t("player_ControlsBar.velocita_di_riproduzione")} onClick={() => onOpenSettings('speed')}>
+            <SpeedIcon />
+            <span>{t("player_ControlsBar.velocita")}{player.playbackRate}x)</span>
+          </button>
+        )}
         {hasEpisodes && (
           <button type="button" className="pv-action" aria-label={t("player_ControlsBar.episodi")} onClick={onOpenEpisodes}>
             <EpisodesIcon />

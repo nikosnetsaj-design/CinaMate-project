@@ -198,14 +198,26 @@ export function buildPlayerCatalog(
    * need be, reads the folder listing) before playback starts.
    */
   addresses: string[] = [],
+  /**
+   * C'è un account Xtream da interrogare. Allora ogni titolo può partire anche
+   * senza un indirizzo suo: entra nel catalogo con l'indirizzo vuoto, che vuol
+   * dire «da cercare».
+   */
+  searchable = false,
 ): MediaContent[] {
   const catalog = sagaAwareOrder(items, saga).flatMap((item) => {
-    const manifest = streamUrlOf(item, lookup) ?? candidatesFor(item, addresses)[0] ?? null;
-    return manifest ? [toMediaContent(item, manifest, lookup(item.id))] : [];
+    const manifest = streamUrlOf(item, lookup) ?? candidatesFor(item, addresses)[0] ?? (searchable ? "" : null);
+    return manifest === null ? [] : [toMediaContent(item, manifest, lookup(item.id))];
   });
 
+  const collectionOf = new Map(items.map((item) => [item.id, item.collectionId ?? null]));
   return catalog.map((content, i) => {
     const next = catalog[i + 1];
-    return next ? { ...content, nextInSaga: entryOf(next, i + 1) } : content;
+    if (!next) return content;
+    // Un titolo ancora da cercare parte da solo solo se continua la stessa
+    // saga: altrimenti «dopo» vorrebbe dire un film qualsiasi dello scaffale.
+    const saga = collectionOf.get(content.id);
+    if (!next.manifestUrl && (saga == null || saga !== collectionOf.get(next.id))) return content;
+    return { ...content, nextInSaga: entryOf(next, i + 1) };
   });
 }

@@ -88,8 +88,17 @@ export type ContentRating = {
   descriptors: string[];
 };
 
+/** Come si legge un indirizzo: una playlist HLS o un file video. */
+export type StreamFormat = 'hls' | 'file';
+
 export type MediaContent = {
   id: string;
+  /**
+   * Quale puntata è, `S2 · E5`, quando il titolo è una serie: in libreria una
+   * serie è una voce sola, ma il punto di ripresa e il «visto» sono di una
+   * puntata alla volta.
+   */
+  part?: string;
   type: 'movie' | 'episode';
   title: string;
   seriesTitle?: string;
@@ -98,7 +107,12 @@ export type MediaContent = {
   posterUrl: string;
   backdropUrl: string;
   durationSec: number;
-  manifestUrl: string; // HLS .m3u8
+  /** Vuoto finché l'indirizzo si sta cercando: la scena aspetta, non sbaglia. */
+  manifestUrl: string;
+  /** Assente vuol dire `hls`. */
+  format?: StreamFormat;
+  /** Una diretta: non ha una durata né un punto a cui tornare. */
+  live?: boolean;
   audioTracks: AudioTrack[];
   subtitleTracks: SubtitleTrack[];
   skipMarkers: SkipMarker[];

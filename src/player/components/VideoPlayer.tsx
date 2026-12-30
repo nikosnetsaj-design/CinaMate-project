@@ -18,7 +18,7 @@ import { usePlayerGestures } from '../hooks/usePlayerGestures';
 import type { MediaContent, Reaction } from '../types';
 import type { useWatchParty } from '../hooks/useWatchParty';
 import ControlsBar from './ControlsBar';
-import ProgressBar from './ProgressBar';
+import ProgressBar, { LiveBar } from './ProgressBar';
 import SettingsMenu from './SettingsMenu';
 import type { SettingsTab } from './SettingsMenu';
 import PlayerIndicators from './PlayerIndicators';
@@ -64,6 +64,10 @@ type Props = {
   onPlayerReady?: (api: { getCurrentTime: () => number }) => void;
   /** Shown as a badge — e.g. that playback is coming from local storage. */
   sourceLabel?: string | null;
+  /** Cosa si sta aspettando, finché `content.manifestUrl` è vuoto. */
+  waitingText?: string | null;
+  /** Offerto accanto a un errore: aprire lo stesso indirizzo in un'altra app. */
+  onOpenElsewhere?: () => void;
   /** Fired once per title once enough of it has been watched to count. */
   onCompleted?: (contentId: string) => void;
   /**
@@ -103,6 +107,8 @@ export default function VideoPlayer({
   resolveRecommendations,
   onPlayerReady,
   sourceLabel,
+  waitingText = null,
+  onOpenElsewhere,
   onCompleted,
   label,
   reaction = null,
@@ -142,12 +148,23 @@ export default function VideoPlayer({
   }, []);
   const updatePrefs = useCallback((patch: Partial<PlaybackPrefs>) => setPlaybackPrefs(patch), []);
 
-  const savedResumeSec = useMemo(() => getResumePosition(content.id), [content.id]);
+  const live = !!content.live;
+  // Letto di nuovo quando arriva l'indirizzo, non solo al cambio di titolo: chi
+  // cambia versione a metà film riparte da lì, non da dov'era all'apertura.
+  const savedResumeSec = useMemo(
+    () => (live ? 0 : getResumePosition(content.id, content.part)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [content.id, content.part, content.manifestUrl, live],
+  );
   // Un punto chiesto dal collegamento non è una ripresa: la barra "riprendi da"
   // non ha nulla da offrire, perché è già lì che il video sta partendo.
   const resumeSec = startAtSec ?? savedResumeSec;
   const askedForPoint = startAtSec != null;
-  useEffect(() => setResumeDismissed(false), [content.id]);
+  useEffect(() => {
+    setResumeDismissed(false);
+    // La schermata di fine è di ciò che è finito: scegliendo altro se ne va.
+    setShowEndScreen(false);
+  }, [content.id, content.part]);
   const nextContentId = content.nextEpisode?.id ?? content.nextInSaga?.id ?? null;
 
   const goToNext = useCallback(() => {
@@ -173,7 +190,11 @@ export default function VideoPlayer({
     // The playhead is written by useProgressSaver below, on a real clock and
     // at every moment the value is about to be lost — not from here, which
     // fires several times a second and never once after a pause.
-    onEnded: () => { if (nextContentId && prefs.autoplayNext) goToNext(); else setShowEndScreen(true); },
+    onEnded: () => {
+      if (live) return; // un canale non finisce: lo riprende useVideoPlayer
+      if (nextContentId && prefs.autoplayNext) goToNext();
+      else setShowEndScreen(true);
+    },
   });
 
   useEffect(() => {
@@ -189,7 +210,7 @@ export default function VideoPlayer({
   // where the playhead is *now*, and state is only as fresh as the last
   // `timeupdate` the browser bothered to fire before the page went away.
   useProgressSaver(
-    content.id,
+    content,
     useCallback(
       () => ({
         time: player.videoRef.current?.currentTime ?? 0,
@@ -225,14 +246,15 @@ export default function VideoPlayer({
   useMediaSession(content, player.isPlaying, player.duration, player.currentTime, {
     play: player.play,
     pause: player.pause,
-    seekTo: player.seek,
-    seekBy: player.seekBy,
+    seekTo: live ? null : player.seek,
+    seekBy: live ? null : player.seekBy,
     next: nextContentId ? goToNext : null,
   });
 
   const subtitles = useSubtitles(content.subtitleTracks, player.currentTime, content.id);
-  const cast = useCast(player.videoRef, content.manifestUrl, content.title);
-  usePlayerStats(player.isPlaying);
+  const cast = useCast(player.videoRef, content);
+  // I minuti contati sono quelli dei titoli: un canale lasciato acceso non lo è.
+  usePlayerStats(player.isPlaying && !live);
 
   const [isDownloaded, setIsDownloaded] = useState(false);
   useEffect(() => {
@@ -260,6 +282,7 @@ export default function VideoPlayer({
     setVolume: player.setVolume,
     togglePlay: player.togglePlay,
     enabled: !isMini && !locked,
+    seekable: !live,
   });
 
   useEffect(() => {
@@ -326,7 +349,8 @@ export default function VideoPlayer({
   useEffect(() => () => { if (noticeTimer.current) window.clearTimeout(noticeTimer.current); }, []);
 
   const handleSkip = () => extras.activeMarker && handleUserSeek(extras.activeMarker.endSec);
-  const resumedBadge = resumeSec > 2 && player.currentTime < resumeSec + 3;
+  // Finché la durata non si conosce il video non è partito, e niente è «ripreso».
+  const resumedBadge = resumeSec > 2 && player.duration > 0 && player.currentTime < resumeSec + 3;
 
   /**
    * Il cartello della classificazione vive nei primi secondi e poi sparisce da
@@ -361,8 +385,11 @@ export default function VideoPlayer({
     togglePlay: player.togglePlay,
     // Goes through handleUserSeek, not player.seekBy, so a keyboard seek is
     // broadcast to the Watch Party exactly like one made with the scrub bar.
-    seekBy: (delta) => handleUserSeek((player.videoRef.current?.currentTime ?? 0) + delta),
+    seekBy: (delta) => {
+      if (!live) handleUserSeek((player.videoRef.current?.currentTime ?? 0) + delta);
+    },
     seekToFraction: (fraction) => {
+      if (live) return;
       const total = player.videoRef.current?.duration || player.duration;
       if (total) handleUserSeek(total * fraction);
     },
@@ -371,6 +398,7 @@ export default function VideoPlayer({
       player.setVolume(Math.min(1, Math.max(0, current + delta)));
     },
     nudgeRate: (delta) => {
+      if (live) return;
       const current = player.videoRef.current?.playbackRate ?? 1;
       player.setPlaybackRate(Math.min(4, Math.max(0.25, Math.round((current + delta) * 100) / 100)));
     },
@@ -423,7 +451,7 @@ export default function VideoPlayer({
       {content.backdropUrl && (
         <div className="pv-backdrop" style={{ backgroundImage: `url(${content.backdropUrl})` }} />
       )}
-      {player.isBuffering && <div className="pv-skeleton" aria-hidden />}
+      {(player.isBuffering || player.isStarting) && !player.failure && <div className="pv-skeleton" aria-hidden />}
 
       <video
         ref={player.videoRef}
@@ -496,12 +524,15 @@ export default function VideoPlayer({
           {/* Al centro solo quando al centro non c'è già altro da leggere: la
               schermata di fine e l'errore occupano la stessa area, e due strati
               sovrapposti sono peggio di nessuno dei due. */}
-          {!showEndScreen && !player.failure && (
+          {!showEndScreen && !player.failure && content.manifestUrl && (
             <CenterTransport
               isPlaying={player.isPlaying}
               onTogglePlay={player.togglePlay}
-              onSeekBy={(delta) => handleUserSeek((player.videoRef.current?.currentTime ?? 0) + delta)}
+              onSeekBy={live ? null : (delta) => handleUserSeek((player.videoRef.current?.currentTime ?? 0) + delta)}
             />
+          )}
+          {!content.manifestUrl && waitingText && (
+            <p className="pv-waiting" role="status">{waitingText}</p>
           )}
 
           <SubtitleOverlay text={subtitles.activeCueText} style={subtitles.style} />
@@ -519,7 +550,7 @@ export default function VideoPlayer({
             </div>
           )}
 
-          {!askedForPoint && resumeSec > 30 && !resumeDismissed && player.currentTime < resumeSec + 12 && (
+          {!askedForPoint && resumeSec > 30 && !resumeDismissed && player.duration > 0 && player.currentTime < resumeSec + 12 && (
             <ResumeBar
               positionSec={resumeSec}
               onRestart={() => {
@@ -551,24 +582,31 @@ export default function VideoPlayer({
             />
           )}
 
-          {player.failure && <ErrorOverlay failure={player.failure} onRetry={player.retryPlayback} />}
+          {player.failure && (
+            <ErrorOverlay failure={player.failure} onRetry={player.retryPlayback} onOpenElsewhere={onOpenElsewhere} />
+          )}
 
           <ControlsBar
             player={player}
             progress={
-              <ProgressBar
-                currentTime={player.currentTime}
-                duration={player.duration}
-                bufferedEnd={player.bufferedEnd}
-                skipMarkers={content.skipMarkers}
-                thumbnailSprite={content.thumbnailSprite}
-                onSeek={handleUserSeek}
-              />
+              live ? (
+                <LiveBar />
+              ) : (
+                <ProgressBar
+                  currentTime={player.currentTime}
+                  duration={player.duration}
+                  bufferedEnd={player.bufferedEnd}
+                  skipMarkers={content.skipMarkers}
+                  thumbnailSprite={content.thumbnailSprite}
+                  onSeek={handleUserSeek}
+                />
+              )
             }
             onOpenSettings={setSettingsTab}
             onOpenEpisodes={() => setEpisodesOpen(true)}
             hasEpisodes={(playlist?.length ?? 0) > 1 || Boolean(series)}
-            onOpenClip={openClip}
+            onOpenClip={live ? null : openClip}
+            hasSpeed={!live}
             onNext={nextContentId ? goToNext : null}
             onToggleMini={() => setIsMini(true)}
             onToggleFullscreen={() => player.toggleFullscreen(containerRef.current)}
@@ -621,6 +659,7 @@ export default function VideoPlayer({
               sleep={sleep}
               wakeLockSupported={wakeLock.supported}
               initialTab={settingsTab}
+              live={live}
               onClose={() => setSettingsTab(null)}
             />
           )}

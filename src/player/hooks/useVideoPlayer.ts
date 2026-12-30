@@ -2,7 +2,10 @@ import { useRef, useState, useEffect, useCallback } from 'react';
 import Hls from 'hls.js';
 import type { QualityLevel, AudioTrack, MediaContent, NetworkQuality } from '../types';
 import { getPlaybackPrefs, normaliseLang, setPlaybackPrefs } from '../services/playbackPrefs';
-import { describeFailure, type PlayerFailure } from '../services/playerErrors';
+import {
+  describeFailure, describeLiveEnd, describeMediaError, describeUnreadable, isSilence, serverAnswers,
+  type PlayerFailure,
+} from '../services/playerErrors';
 import { getTitleTracks, rememberTitleTracks } from '../services/titleTracks';
 import { t } from "../../lib/i18n";
 
@@ -25,6 +28,18 @@ export type VideoPlayerOptions = {
 };
 
 const MAX_RETRIES = 5;
+
+/**
+ * Quanto video deve scorrere, dopo un inciampo, perché i tentativi si contino da
+ * capo. Senza, cinque inciampi sparsi in una serata di diretta — ognuno superato
+ * in due secondi — facevano dichiarare rotto un canale che andava.
+ */
+const RECOVERED_AFTER_SEC = 15;
+
+/** In diretta, il ritardo oltre il quale riprendere dalla pausa vuol dire tornare al presente. */
+const LIVE_DRIFT_SEC = 12;
+
+const NATIVE_HLS = 'application/vnd.apple.mpegurl';
 
 // ---------------------------------------------------------------------------
 // Adaptive buffering.
@@ -124,13 +139,18 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const retryCountRef = useRef(0);
+  /** I secondi scorsi dall'ultimo tentativo — vedi RECOVERED_AFTER_SEC. */
+  const playedSinceRetryRef = useRef(0);
   const attachRef = useRef<() => void>(() => {});
   // Read inside the xhrSetup callback below — kept in a ref (rather than a
   // dependency of the attach effect) so switching hosts never tears down
   // and recreates the Hls instance; only the next request onward is
   // redirected.
   const activeOriginRef = useRef<string | null>(options.activeHostOrigin ?? null);
+  /** Vero quando l'indirizzo l'ha in mano il `<video>` e non hls.js: file video, o HLS nativo. */
   const isNativeRef = useRef(false);
+  /** L'ultimo punto visto di questa sorgente: è da lì che si riparte dopo un errore. */
+  const positionRef = useRef(0);
 
   // The `<video>` event listeners are attached once, for the life of the hook,
   // so they must not close over `options` directly: the caller passes a fresh
@@ -162,15 +182,137 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
   const [isFullscreen, setIsFullscreen] = useState(false);
   /** Lo schermo pieno fatto da noi, quando il browser non ha quello vero. */
   const [inPageFullscreen, setInPageFullscreen] = useState(false);
+  /** Fra l'indirizzo dato e il primo fotogramma: non è uno stallo della rete, è l'attesa. */
+  const [isStarting, setIsStarting] = useState(true);
+
+  // Keyed on the address and the episode as well as the id: the same title can
+  // change source — a pattern resolving to a different host, a download, another
+  // version, the next episode — and keying on the id alone left hls.js attached
+  // to the address it was first given, so the new one was never loaded.
+  const sourceKey = content ? `${content.id}|${content.part ?? ''}|${content.manifestUrl}` : '';
+  const sourceKeyRef = useRef(sourceKey);
+  sourceKeyRef.current = sourceKey;
+  const attachedKeyRef = useRef('');
+
+  /**
+   * Azzerati mentre si disegna, non in un effetto dopo.
+   *
+   * Tempo e durata appartengono a una sorgente. Lasciandoli in piedi per un solo
+   * disegno, chi li legge vedeva il titolo nuovo con il tempo di quello appena
+   * finito: il 100 %. E segnava come «Visto» un film mai cominciato.
+   */
+  const [measuredKey, setMeasuredKey] = useState(sourceKey);
+  if (measuredKey !== sourceKey) {
+    setMeasuredKey(sourceKey);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferedEnd(0);
+    setLevels([]);
+    setCurrentLevelState(-1);
+    setAudioTracks([]);
+    setCurrentAudioTrackState(-1);
+    setIsBuffering(false);
+    setIsStarting(true);
+    setFailure(null);
+  }
 
   // Attach HLS / native source whenever the content changes.
   useEffect(() => {
     const video = videoRef.current;
     const media = content;
+    attachedKeyRef.current = sourceKey;
     if (!video || !media) return;
 
-    setFailure(null);
     retryCountRef.current = 0;
+    // Una diretta parte da adesso: non ha un punto a cui tornare.
+    positionRef.current = media.live ? 0 : (options.startAtSec ?? 0);
+
+    // L'indirizzo non c'è ancora — si sta cercando. La scena aspetta.
+    if (!media.manifestUrl) {
+      setIsPlaying(false);
+      return;
+    }
+
+    const isFile = media.format === 'file';
+    let retryTimer = 0;
+    let closed = false;
+    const startPoint = () => (media.live ? 0 : positionRef.current);
+    /** Il primo silenzio del server si gestisce a parte, una volta sola — vedi `otherWay`. */
+    let silenceHandled = false;
+    /** Che cosa aveva detto hls.js prima di lasciare il posto al browser. */
+    let beforeNative: PlayerFailure | null = null;
+    /** Il browser è riuscito dove hls.js non poteva: da lì in poi si resta con lui. */
+    let nativeStarted = false;
+    const again = () => (nativeStarted ? attachDirect() : attach());
+
+    function detach() {
+      window.clearTimeout(retryTimer);
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+      if (!isNativeRef.current) return;
+      isNativeRef.current = false;
+      // Un `src` lasciato lì tiene aperta la connessione anche a pagina
+      // cambiata, e un abbonamento che ne concede una sola rifiuterebbe la
+      // prossima cosa che si guarda.
+      video?.removeAttribute('src');
+      video?.load();
+    }
+
+    const fail = (described: PlayerFailure, reason: string) => {
+      setIsStarting(false);
+      setFailure(described);
+      optionsRef.current.onError?.(reason);
+    };
+
+    /**
+     * A failure that waiting cannot fix is reported at once instead of after five
+     * rounds of backoff: retrying a 404 five times only means twenty seconds of
+     * staring at a black rectangle before being told the same thing.
+     */
+    const retryOrFail = (described: PlayerFailure, recover: () => void, reason: string) => {
+      if (!described.transient || retryCountRef.current >= MAX_RETRIES) {
+        fail(described, described.transient ? 'max_retries_exceeded' : reason);
+        return;
+      }
+      retryCountRef.current += 1;
+      playedSinceRetryRef.current = 0;
+      window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(recover, Math.min(1000 * 2 ** retryCountRef.current, 8000));
+    };
+
+    /**
+     * Il server tace: o non c'è, o risponde senza dare ai siti il permesso di
+     * leggerlo (CORS). Per hls.js è la stessa cosa — un errore senza numero — ma
+     * non per chi guarda: nel secondo caso aspettare non serve a niente.
+     *
+     * Prima si lascia provare il lettore del browser, che quel permesso non lo
+     * chiede; se non sa farlo, si domanda al server solo se è vivo.
+     */
+    const otherWay = async (described: PlayerFailure) => {
+      if (!beforeNative && video.canPlayType(NATIVE_HLS)) {
+        beforeNative = described;
+        attachDirect();
+        return;
+      }
+      const answers = await serverAnswers(media.manifestUrl);
+      if (closed) return;
+      if (answers) fail(describeUnreadable(), 'unreadable');
+      else retryOrFail(described, attach, 'unreachable');
+    };
+
+    /** L'indirizzo dato direttamente al `<video>`. */
+    function attachDirect() {
+      if (!video || !media) return;
+      detach();
+      isNativeRef.current = true;
+      // Safari plays HLS natively — there's no request-interception hook
+      // available here (that's entirely inside the OS media engine), so
+      // this path can only redirect via a full src reload later (see the
+      // effect below), not seamlessly like the hls.js path.
+      const origin = activeOriginRef.current;
+      video.src = origin ? rewriteOrigin(media.manifestUrl, origin) : media.manifestUrl;
+      if (startPoint() > 0) video.currentTime = startPoint();
+    }
 
     // `video`/`media` are re-bound to locals inside attach() because
     // TypeScript does not carry null-narrowing from the outer closure into a
@@ -179,13 +321,12 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
       const v = video as HTMLVideoElement;
       const c = media as MediaContent;
 
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
+      detach();
 
-      if (Hls.isSupported()) {
-        isNativeRef.current = false;
+      if (isFile) {
+        attachDirect();
+      } else if (Hls.isSupported()) {
+        let manifestRead = false;
         const hls = new Hls({
           ...bufferProfileFor(optionsRef.current.networkQuality, optionsRef.current.dataSaverMode),
           capLevelToPlayerSize: true,
@@ -210,6 +351,7 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
         hls.attachMedia(v);
 
         hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+          manifestRead = true;
           setLevels(
             data.levels.map((l, i) => ({
               id: String(i),
@@ -243,7 +385,7 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
           // re-make every time something starts.
           applyLevelCap(hls, getPlaybackPrefs().maxHeight, optionsRef.current.dataSaverMode);
 
-          if (options.startAtSec) v.currentTime = options.startAtSec;
+          if (startPoint() > 0) v.currentTime = startPoint();
         });
 
         hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => setCurrentLevelState(data.level));
@@ -253,86 +395,134 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
         // hls.js's recommended recovery pattern.
         hls.on(Hls.Events.ERROR, (_evt, data) => {
           if (!data.fatal) return;
-          const described = describeFailure(data);
-          // A failure that waiting cannot fix is reported at once instead of
-          // after five rounds of backoff: retrying a 404 five times only means
-          // twenty seconds of staring at a black rectangle before being told
-          // the same thing.
-          if (!described.transient || retryCountRef.current >= MAX_RETRIES) {
-            setFailure(described);
-            optionsRef.current.onError?.(described.transient ? 'max_retries_exceeded' : (data.details ?? 'fatal'));
+          const described = describeFailure(data, c.live);
+          const started = v.readyState > 0;
+          // Un canale che stava andando si riprende sempre allo stesso modo:
+          // richiedendolo da capo. Anche davanti a un «non c'è» o un «vietato»,
+          // che lì vogliono dire una finestra passata o un permesso scaduto.
+          if (c.live && started) {
+            retryOrFail({ ...described, transient: true }, attach, 'live');
             return;
           }
-          const attempt = retryCountRef.current + 1;
-          retryCountRef.current = attempt;
-          const backoff = Math.min(1000 * 2 ** attempt, 8000);
-          setTimeout(() => {
-            switch (data.type) {
-              case Hls.ErrorTypes.NETWORK_ERROR:
-                hls.startLoad();
-                break;
-              case Hls.ErrorTypes.MEDIA_ERROR:
-                hls.recoverMediaError();
-                break;
-              default:
-                attach();
-            }
-          }, backoff);
+          // Con più host di riserva il silenzio di uno lo risolve il cambio di
+          // host, che aspetta proprio questi tentativi.
+          if (isSilence(data) && !started && !silenceHandled && !activeOriginRef.current) {
+            silenceHandled = true;
+            void otherWay(described);
+            return;
+          }
+          retryOrFail(
+            described,
+            () => {
+              // Senza playlist non c'è niente da riprendere: `startLoad` non la
+              // richiede, e il lettore restava nero e zitto per sempre.
+              if (!manifestRead) attach();
+              else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+              else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+              else attach();
+            },
+            data.details ?? 'fatal',
+          );
         });
-      } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
-        // Safari plays HLS natively — there's no request-interception hook
-        // available here (that's entirely inside the OS media engine), so
-        // this path can only redirect via a full src reload later (see the
-        // effect below), not seamlessly like the hls.js path above.
-        isNativeRef.current = true;
-        const origin = activeOriginRef.current;
-        v.src = origin ? rewriteOrigin(c.manifestUrl, origin) : c.manifestUrl;
-        if (options.startAtSec) v.currentTime = options.startAtSec;
+      } else if (v.canPlayType(NATIVE_HLS)) {
+        attachDirect();
       } else {
-        setFailure({
-          message: t("player_useVideoPlayer.questo_browser_non_sa"),
-          hint: t("player_useVideoPlayer.serve_il_supporto_a"),
-          transient: false,
-        });
+        fail(
+          {
+            message: t("player_useVideoPlayer.questo_browser_non_sa"),
+            hint: t("player_useVideoPlayer.serve_il_supporto_a"),
+            transient: false,
+          },
+          'unsupported',
+        );
       }
     }
 
-    attachRef.current = attach;
+    // Con hls.js attaccato gli errori del `<video>` li racconta lui; quando
+    // l'indirizzo è del `<video>`, questo è l'unico posto in cui si vengono a sapere.
+    const onMediaError = () => {
+      if (!isNativeRef.current || !video.error) return;
+      if (beforeNative && !nativeStarted) {
+        // Nemmeno il browser ce l'ha fatta: vale il racconto di hls.js.
+        void otherWay(beforeNative);
+        return;
+      }
+      retryOrFail(describeMediaError(video.error, media.manifestUrl, isFile), again, `media_${video.error.code}`);
+    };
+    // Un canale non finisce: se la playlist dice che è finita, si è interrotto.
+    const onLiveEnd = () => {
+      if (media.live) retryOrFail(describeLiveEnd(), again, 'live_ended');
+    };
+    // Non tutti i browser accettano un punto di partenza dato prima di sapere
+    // quanto è lungo il file: chi non l'ha accettato lo riceve adesso.
+    const onMetadata = () => {
+      if (isNativeRef.current && beforeNative) nativeStarted = true;
+      const at = startPoint();
+      if (isNativeRef.current && at > 0 && Math.abs(video.currentTime - at) > 1) video.currentTime = at;
+    };
+    video.addEventListener('error', onMediaError);
+    video.addEventListener('ended', onLiveEnd);
+    video.addEventListener('loadedmetadata', onMetadata);
+
+    // «Riprova» e il ritorno della rete ricominciano da zero, silenzi compresi.
+    attachRef.current = () => {
+      silenceHandled = false;
+      beforeNative = null;
+      nativeStarted = false;
+      attach();
+    };
     attach();
 
     return () => {
-      hlsRef.current?.destroy();
-      hlsRef.current = null;
+      closed = true;
+      video.removeEventListener('error', onMediaError);
+      video.removeEventListener('ended', onLiveEnd);
+      video.removeEventListener('loadedmetadata', onMetadata);
+      detach();
     };
-    // Keyed on the address as well as the id: the same title can change source
-    // — a pattern resolving to a different host, or switching to a download —
-    // and keying on the id alone left hls.js attached to the address it was
-    // first given, so the new one was never loaded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content?.id, content?.manifestUrl]);
+  }, [sourceKey]);
 
   // Native <video> event bindings.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
+    // Fra il disegno del titolo nuovo e l'aggancio della sua sorgente il
+    // `<video>` parla ancora di quello vecchio: in quell'istante non si ascolta.
+    const stale = () => attachedKeyRef.current !== sourceKeyRef.current;
+
     const onTimeUpdate = () => {
+      if (stale()) return;
+      if (video.readyState > 0) {
+        const step = video.currentTime - positionRef.current;
+        if (step > 0 && step < 2) playedSinceRetryRef.current += step;
+        if (playedSinceRetryRef.current > RECOVERED_AFTER_SEC) retryCountRef.current = 0;
+        positionRef.current = video.currentTime;
+      }
       setCurrentTime(video.currentTime);
       optionsRef.current.onProgress?.(video.currentTime, video.duration || 0);
     };
-    const onDurationChange = () => setDuration(video.duration || 0);
+    // Una diretta dichiara una durata infinita: per chi legge i numeri è «non si sa».
+    const onDurationChange = () => {
+      if (!stale()) setDuration(Number.isFinite(video.duration) ? video.duration : 0);
+    };
     const onProgress = () => {
-      if (video.buffered.length) setBufferedEnd(video.buffered.end(video.buffered.length - 1));
+      if (!stale() && video.buffered.length) setBufferedEnd(video.buffered.end(video.buffered.length - 1));
     };
     const onWaiting = () => setIsBuffering(true);
+    const onReady = () => {
+      if (!stale()) setIsStarting(false);
+    };
     const onPlaying = () => {
+      onReady();
       setIsBuffering(false);
       setIsPlaying(true);
     };
     const onPauseEvt = () => setIsPlaying(false);
     const onEnded = () => {
       setIsPlaying(false);
-      optionsRef.current.onEnded?.();
+      if (!stale()) optionsRef.current.onEnded?.();
     };
     const onEnterPiP = () => setIsPiP(true);
     const onLeavePiP = () => setIsPiP(false);
@@ -352,6 +542,10 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
     video.addEventListener('durationchange', onDurationChange);
     video.addEventListener('progress', onProgress);
     video.addEventListener('waiting', onWaiting);
+    video.addEventListener('canplay', onReady);
+    // Il browser ha smesso di scaricare di sua volontà (risparmio energetico,
+    // avvio automatico vietato): aspetta un tocco, non la rete.
+    video.addEventListener('suspend', onReady);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('pause', onPauseEvt);
     video.addEventListener('ended', onEnded);
@@ -368,6 +562,8 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
       video.removeEventListener('durationchange', onDurationChange);
       video.removeEventListener('progress', onProgress);
       video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('canplay', onReady);
+      video.removeEventListener('suspend', onReady);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('pause', onPauseEvt);
       video.removeEventListener('ended', onEnded);
@@ -392,9 +588,12 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
     const prefs = getPlaybackPrefs();
     video.volume = prefs.volume;
     video.muted = prefs.muted;
-    video.playbackRate = prefs.playbackRate;
+    // Anche come valore di partenza: ogni sorgente nuova riporta il `<video>` a
+    // `defaultPlaybackRate`. E una diretta va alla sua velocità, che è una sola.
+    video.defaultPlaybackRate = content?.live ? 1 : prefs.playbackRate;
+    video.playbackRate = video.defaultPlaybackRate;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [content?.id]);
+  }, [sourceKey]);
 
   /**
    * Comes back by itself when the connection does.
@@ -409,10 +608,12 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
     const onOnline = () => {
       const hls = hlsRef.current;
       retryCountRef.current = 0;
-      if (hls) {
+      if (hls?.levels.length) {
         setFailure(null);
         hls.startLoad();
-      } else if (isNativeRef.current) {
+      } else if (hls || videoRef.current?.error) {
+        // Ferma prima di cominciare, o rotta: si riattacca, da dove si era.
+        setFailure(null);
         attachRef.current();
       }
     };
@@ -452,7 +653,7 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
   useEffect(() => {
     const video = videoRef.current;
     const origin = options.activeHostOrigin;
-    if (!video || !content || !origin || !isNativeRef.current) return;
+    if (!video || !content?.manifestUrl || !origin || !isNativeRef.current) return;
     const rewritten = rewriteOrigin(content.manifestUrl, origin);
     if (rewritten === video.src) return;
     const wasPlaying = !video.paused;
@@ -463,8 +664,19 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options.activeHostOrigin, content?.id]);
 
+  const liveRef = useRef(false);
+  liveRef.current = !!content?.live;
   const play = useCallback(() => {
-    videoRef.current?.play().catch(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    // Riprendere una diretta vuol dire tornare al presente, non al punto in cui
+    // il telefono è squillato: «In diretta» deve restare vero.
+    if (liveRef.current && video.paused) {
+      const seekable = video.seekable.length ? video.seekable.end(video.seekable.length - 1) - LIVE_DRIFT_SEC / 2 : 0;
+      const now = hlsRef.current?.liveSyncPosition ?? seekable;
+      if (now - video.currentTime > LIVE_DRIFT_SEC) video.currentTime = now;
+    }
+    video.play().catch(() => {
       // Autoplay can be blocked by the browser — the play button remains available.
     });
   }, []);
@@ -653,6 +865,7 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
   const retryPlayback = useCallback(() => {
     retryCountRef.current = 0;
     setFailure(null);
+    setIsStarting(true);
     attachRef.current();
   }, []);
 
@@ -663,7 +876,7 @@ export function useVideoPlayer(content: MediaContent | null, options: VideoPlaye
 
   return {
     videoRef,
-    isPlaying, isBuffering, currentTime, duration, bufferedEnd,
+    isPlaying, isBuffering, isStarting, currentTime, duration, bufferedEnd,
     bufferHealthSec, bufferTargetSec: bufferProfile.maxBufferLength,
     levels, currentLevel, audioTracks, currentAudioTrack,
     // Per chi guarda l'icona è una cosa sola: o la scena è tutto lo schermo o

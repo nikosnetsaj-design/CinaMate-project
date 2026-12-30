@@ -49,6 +49,7 @@ import {
   TriangleAlert,
   Trash2,
   Tv,
+  TvMinimalPlay,
   Upload,
   Users,
   X,
@@ -238,6 +239,9 @@ export function PlayIcon({ size = 18 }: IconProps) {
 
 export function ServicesIcon({ size = 18 }: IconProps) {
   return <Glyph icon={MonitorPlay} size={size} />;
+}
+export function ChannelsIcon({ size = 18 }: IconProps) {
+  return <Glyph icon={TvMinimalPlay} size={size} />;
 }
 export function CalendarIcon({ size = 16 }: IconProps) {
   return <Glyph icon={CalendarPlus} size={size} />;

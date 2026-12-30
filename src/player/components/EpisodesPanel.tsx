@@ -101,7 +101,7 @@ export default function EpisodesPanel({ entries, currentId, onSelect, onClose, s
                   }}
                 >
                   <span className="pv-episode-art">
-                    {entry.posterUrl ? <img src={entry.posterUrl} alt="" /> : <span className="pv-episode-art-empty" />}
+                    {entry.posterUrl ? <img src={entry.posterUrl} alt="" loading="lazy" /> : <span className="pv-episode-art-empty" />}
                     {current && (
                       <span className="pv-episode-now" aria-hidden="true">
                         <PlayIcon />

@@ -43,7 +43,8 @@ export function MiniPlayerBar() {
     return list.find((e) => e.hasPlayhead) ?? null;
   }, [items, progress, history]);
 
-  const visible = !!entry && pathname !== "/player";
+  // Sui canali nemmeno: sotto una diretta sembrerebbe il suo comando.
+  const visible = !!entry && pathname !== "/player" && pathname !== "/canali";
   // La pagina sotto deve sapere che la barra c'è, per finire sopra di lei
   // invece di sparirle dietro (vedi `has-miniplayer` in index.css).
   useEffect(() => {

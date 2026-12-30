@@ -13,7 +13,8 @@ import { t } from "../../lib/i18n";
 type Props = {
   isPlaying: boolean;
   onTogglePlay: () => void;
-  onSeekBy: (delta: number) => void;
+  /** Assente in diretta: resta solo il play. */
+  onSeekBy: ((delta: number) => void) | null;
 };
 
 /** Freccia circolare con dentro i secondi, come la scritta sul pulsante. */
@@ -47,14 +48,16 @@ function SeekIcon({ direction }: { direction: -1 | 1 }) {
 export default function CenterTransport({ isPlaying, onTogglePlay, onSeekBy }: Props) {
   return (
     <div className="pv-transport">
-      <button
-        type="button"
-        className="pv-transport-btn"
-        aria-label={t("player_CenterTransport.indietro_di_10_secondi")}
-        onClick={() => onSeekBy(-10)}
-      >
-        <SeekIcon direction={-1} />
-      </button>
+      {onSeekBy && (
+        <button
+          type="button"
+          className="pv-transport-btn"
+          aria-label={t("player_CenterTransport.indietro_di_10_secondi")}
+          onClick={() => onSeekBy(-10)}
+        >
+          <SeekIcon direction={-1} />
+        </button>
+      )}
       <button
         type="button"
         className="pv-transport-btn pv-transport-play"
@@ -63,14 +66,16 @@ export default function CenterTransport({ isPlaying, onTogglePlay, onSeekBy }: P
       >
         {isPlaying ? <PauseIcon /> : <PlayIcon />}
       </button>
-      <button
-        type="button"
-        className="pv-transport-btn"
-        aria-label={t("player_CenterTransport.avanti_di_10_secondi")}
-        onClick={() => onSeekBy(10)}
-      >
-        <SeekIcon direction={1} />
-      </button>
+      {onSeekBy && (
+        <button
+          type="button"
+          className="pv-transport-btn"
+          aria-label={t("player_CenterTransport.avanti_di_10_secondi")}
+          onClick={() => onSeekBy(10)}
+        >
+          <SeekIcon direction={1} />
+        </button>
+      )}
     </div>
   );
 }

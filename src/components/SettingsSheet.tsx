@@ -24,6 +24,8 @@ import { ParentalSettings } from "./ParentalSettings";
 // Il foglio dell'importazione porta con sé i lettori dei formati e lo ZIP:
 // si scarica solo quando lo si apre.
 const ImportSheet = lazy(() => import("./ImportSheet"));
+// Lo stesso per Xtream: il suo client serve solo a chi ha un abbonamento.
+const XtreamSettings = lazy(() => import("./XtreamSettings").then((m) => ({ default: m.XtreamSettings })));
 import { LinkHostSettings } from "./LinkHostSettings";
 import { DnsGuideButton } from "./DnsGuide";
 import { useLinkHosts } from "../store/useLinkHosts";
@@ -36,7 +38,7 @@ import { buildBackup, parseBackup, BackupParseError } from "../lib/backup";
 import { resetAutoLinkAttempts } from "../lib/useAutoLinkTmdb";
 import { clearTmdbCaches } from "../lib/tmdb";
 import { downloadFile } from "../lib/format";
-import { BackIcon, BookIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CompassIcon, DownloadIcon, HomeIcon, InfoIcon, PersonIcon, PlayIcon, PulseIcon, RefreshIcon, SparkleIcon, StackIcon, SunIcon, TrashIcon, UploadIcon } from "./icons";
+import { BackIcon, BookIcon, ChannelsIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CompassIcon, DownloadIcon, HomeIcon, InfoIcon, PersonIcon, PlayIcon, PulseIcon, RefreshIcon, SparkleIcon, StackIcon, SunIcon, TrashIcon, UploadIcon } from "./icons";
 import { setLang, t, LANGS, lang } from "../lib/i18n";
 
 /**
@@ -601,12 +603,13 @@ function PageReaderSetting() {
  * che sono cose diverse, e fa entrare ognuna in una schermata che si legge
  * tutta senza scorrere.
  */
-type PanelId = "chiavi" | "sorgenti" | "linkhost" | "aspetto" | "home" | "tv" | "genitori" | "dati" | "info";
+type PanelId = "chiavi" | "sorgenti" | "linkhost" | "xtream" | "aspetto" | "home" | "tv" | "genitori" | "dati" | "info";
 
 const PANEL_TITLES: Record<PanelId, string> = {
   chiavi: t("settings.keys"),
   sorgenti: t("settings.sourcesPanel"),
   linkhost: t("settings.linkHost"),
+  xtream: t("settings.xtream"),
   aspetto: t("settings.appearance"),
   home: t("settings.home"),
   tv: t("settings.tv"),
@@ -881,6 +884,12 @@ function SettingsForm() {
                 subtitle={t("settings.linkHost.sub")}
                 onClick={() => setPanel("linkhost")}
               />
+              <SettingsRow
+                icon={<ChannelsIcon size={18} />}
+                title={t("settings.xtream")}
+                subtitle={t("settings.xtream.sub")}
+                onClick={() => setPanel("xtream")}
+              />
             </SettingsGroup>
 
             <SettingsGroup label={t("settings.group.app")}>
@@ -1111,6 +1120,11 @@ function SettingsForm() {
         )}
 
         {panel === "linkhost" && <LinkHostSettings />}
+        {panel === "xtream" && (
+          <Suspense fallback={<div className="skeleton h-72 rounded-md" aria-hidden="true" />}>
+            <XtreamSettings onOpenReader={() => setPanel("sorgenti")} />
+          </Suspense>
+        )}
         {panel === "info" && <AboutPanel />}
         {panel === "aspetto" && <AppearanceSettings />}
         {panel === "tv" && <TvSettings />}

@@ -110,6 +110,11 @@ function positionFor(item: Item, override?: Partial<EpisodePosition>): EpisodePo
   };
 }
 
+/** La puntata da cercare: quella scelta a mano, se c'è, o la prossima del registro. */
+export function chosenPosition(item: Item, source?: { searchSeason?: number; searchEpisode?: number }): EpisodePosition {
+  return positionFor(item, { season: source?.searchSeason, episode: source?.searchEpisode });
+}
+
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
