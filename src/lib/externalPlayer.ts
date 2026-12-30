@@ -1,7 +1,7 @@
 /**
- * Passare un video a un'altra app.
+ * Aprire un video fuori da CineMate.
  *
- * Il browser non apre tutto: un server senza `https`, un `.mkv` con l'audio in
+ * Una pagina non apre tutto: un server senza `https`, un `.mkv` con l'audio in
  * AC-3, un canale in `ts` continuo. Un lettore installato sul dispositivo sì, e
  * ogni sistema ha il suo modo di dargli un indirizzo. Qui ci sono solo quelli
  * scritti nella documentazione di chi fa l'app:
@@ -28,6 +28,28 @@ export function deviceKind(device: Pick<Navigator, "userAgent" | "maxTouchPoints
   // iPadOS si presenta come un Mac: lo tradisce lo schermo, che un Mac non ha tattile.
   if (/macintosh/i.test(device.userAgent)) return device.maxTouchPoints > 1 ? "ios" : "mac";
   return "altro";
+}
+
+/**
+ * Se una scheda del browser apre da sola questo indirizzo.
+ *
+ * È la strada più corta per un server senza `https`: il divieto vale per quello
+ * che una pagina sicura si porta dentro, non per una scheda che ci va da sola. Un
+ * film in `mp4` lo apre ogni browser; una diretta in `m3u8` solo quello di Apple,
+ * che la sa leggere di suo, mentre gli altri la salvano come un documento.
+ */
+export function opensInBrowser(url: string, device: DeviceKind, userAgent = navigator.userAgent): boolean {
+  const ext = /\.(\w+)(?:[?#].*)?$/.exec(url)?.[1].toLowerCase() ?? "";
+  if (["mp4", "m4v"].includes(ext)) return true;
+  if (!["m3u8", "mov"].includes(ext)) return false;
+  // Su iPhone e iPad ogni browser è fatto con il motore di Safari; sul Mac no.
+  return device === "ios" || (device === "mac" && isSafari(userAgent));
+}
+
+/** Se la scheda che si apre è di Safari: il pulsante lo chiama per nome. */
+export function isSafari(userAgent = navigator.userAgent): boolean {
+  // Un'app messa sulla schermata Home non si presenta come Safari, ma lo è.
+  return /AppleWebKit/.test(userAgent) && !/Chrom|CriOS|FxiOS|Edg|OPR|OPiOS|OPT\/|DuckDuckGo|Android/i.test(userAgent);
 }
 
 export interface ExternalPlayer {

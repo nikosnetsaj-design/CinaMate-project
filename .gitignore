@@ -26,3 +26,7 @@ dist-ssr
 # Playwright
 test-results
 playwright-report
+
+# Cloudflare, per provare il ponte in casa: dentro c'è la parola segreta
+.dev.vars
+.wrangler

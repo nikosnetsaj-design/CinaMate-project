@@ -1,5 +1,7 @@
 import { TTL, TieredCache } from "./persistentCache";
+import type { PlaylistFile } from "./xtreamFile";
 import {
+  XtreamError,
   fetchChannels,
   fetchMovies,
   fetchSeries,
@@ -7,6 +9,7 @@ import {
   type XtreamAccount,
   type XtreamCategory,
   type XtreamChannel,
+  type XtreamEpisode,
   type XtreamMovie,
   type XtreamSeries,
   type XtreamSeriesDetails,
@@ -19,6 +22,9 @@ import {
  * «Riproduci» vorrebbe dire aspettare dieci secondi ogni volta. Si scarica una
  * volta, si tiene una settimana, e si richiede quando serve davvero — un titolo
  * non trovato in un elenco vecchio, o il pulsante «Aggiorna».
+ *
+ * Quando gli elenchi vengono da un file non c'è niente da richiedere: valgono
+ * finché non se ne sceglie uno nuovo (vedi `xtreamFile.ts`).
  *
  * La chiave è l'id a caso dell'account, mai l'indirizzo: qui dentro non c'è
  * niente che dica di chi sono le credenziali.
@@ -40,6 +46,8 @@ const movies = new TieredCache<Snapshot<XtreamMovie[]>>("xtream-film", TTL.stati
 const series = new TieredCache<Snapshot<XtreamSeries[]>>("xtream-serie", TTL.static);
 /** Le puntate escono ogni settimana: tre ore, non sette giorni. */
 const details = new TieredCache<XtreamSeriesDetails>("xtream-puntate", TTL.feed);
+/** Le puntate di un file, tutte insieme: al server non si possono chiedere. */
+const fileEpisodes = new TieredCache<Record<string, XtreamEpisode[]>>("xtream-file", TTL.forever);
 
 /** Oltre quest'età un elenco è ancora buono da mostrare, ma va richiesto. */
 export const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -63,7 +71,7 @@ async function load<T>(
   maxAgeMs: number,
 ): Promise<Snapshot<T>> {
   const saved = await cache.get(account.id);
-  if (saved && Date.now() - saved.at < maxAgeMs) return saved;
+  if (saved && (account.via === "file" || Date.now() - saved.at < maxAgeMs)) return saved;
 
   const key = `${kind}:${account.id}`;
   let task = pending.get(key) as Promise<Snapshot<T>> | undefined;
@@ -103,7 +111,21 @@ export async function savedTitles(account: XtreamAccount, kind: "film" | "serie"
   return (await (kind === "film" ? movies : series).get(account.id))?.data ?? [];
 }
 
+/** Gli elenchi di un file al posto di quelli del server, o di quelli del file di prima. */
+export function saveFileCatalog(account: XtreamAccount, file: PlaylistFile): void {
+  const at = Date.now();
+  channels.set(account.id, { at, data: file.live }, TTL.forever);
+  movies.set(account.id, { at, data: file.movies }, TTL.forever);
+  series.set(account.id, { at, data: file.series }, TTL.forever);
+  fileEpisodes.set(account.id, file.episodes);
+}
+
 export async function loadSeriesDetails(account: XtreamAccount, seriesId: string, fresh = false): Promise<XtreamSeriesDetails> {
+  if (account.via === "file") {
+    const episodes = (await fileEpisodes.get(account.id))?.[seriesId];
+    if (!episodes) throw new XtreamError("elenco-mancante");
+    return { episodes, facts: { tmdbId: null, years: [] } };
+  }
   const key = `${account.id}:${seriesId}`;
   const saved = fresh ? undefined : await details.get(key);
   if (saved) return saved;
@@ -143,4 +165,5 @@ export function forgetCatalog(): void {
   movies.clear();
   series.clear();
   details.clear();
+  fileEpisodes.clear();
 }

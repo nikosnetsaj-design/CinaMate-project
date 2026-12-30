@@ -14,8 +14,8 @@ import { withProtocol } from "./linkHost";
  *
  * L'unica cosa che *può* leggerli è qualcosa che non è un browser: un servizio
  * che scarica la pagina al posto tuo e te la ripassa aggiungendoci quell'header.
- * Sono venti righe di Cloudflare Worker, o un `cors-anywhere` su un Raspberry in
- * casa, o una rotta del reverse proxy che hai già davanti al tuo server.
+ * Può essere il Cloudflare Worker di `ponte/`, un `cors-anywhere` su un Raspberry
+ * in casa, o una rotta del reverse proxy che hai già davanti al tuo server.
  *
  * CineMate non ne contiene nessuno e non ne propone nessuno, per la stessa
  * ragione per cui non contiene indirizzi di siti (vedi `lib/linkHost.ts`):
@@ -35,6 +35,32 @@ import { withProtocol } from "./linkHost";
 export const READER_TOKEN = "{url}";
 /** Lo stesso indirizzo lasciato nudo, per i lettori che se lo aspettano in coda. */
 export const READER_TOKEN_RAW = "{url-nudo}";
+
+/**
+ * Come si fa riconoscere un **ponte**: un lettore che, oltre alle pagine, porta
+ * anche i video — a pezzi, e con gli indirizzi delle playlist che tornano a
+ * passare da lui. Quello da incollare sta in `ponte/worker.js`.
+ *
+ * Lo dice la risposta e non un'impostazione: chi ha un lettore più vecchio, o un
+ * `cors-anywhere`, continua a usarlo per gli elenchi senza che l'app gli affidi
+ * un film che non saprebbe portare. Il valore è `ok` quando la risposta è del
+ * server, `parola` o `muto` quando è del ponte: parola segreta sbagliata, server
+ * che non risponde.
+ */
+export const BRIDGE_HEADER = "x-cinemate-ponte";
+
+/**
+ * La pagina di Cloudflare che mette il ponte nell'account di chi la apre: copia
+ * la cartella `ponte/` di questo progetto e chiede la parola segreta
+ * (developers.cloudflare.com/workers/platform/deploy-buttons).
+ */
+export const BRIDGE_DEPLOY_URL =
+  "https://deploy.workers.cloudflare.com/?url=https://github.com/nikosnetsaj-design/CinaMate-project/tree/Cinemate/ponte";
+
+/** Il codice del ponte con dentro la parola segreta: quello da incollare a mano. */
+export function bridgeCode(source: string, secret: string): string {
+  return source.replace('const SEGRETO = "";', `const SEGRETO = ${JSON.stringify(secret)};`);
+}
 
 /**
  * L'indirizzo da chiamare per leggere `url` attraverso `template`, o `null` se
@@ -78,25 +104,31 @@ export function readerAddress(template: string, url: string): string | null {
  * deploy: un indirizzo nudo, tipo `https://qualcosa.tuonome.workers.dev`.
  *
  * Esiste per togliere di mezzo l'unico passaggio in cui si può sbagliare a
- * mano. La forma giusta — `…/?k=parola&u={url}` — ha tre pezzi che vanno
+ * mano. La forma giusta — `…/?key=parola&pass={url}` — ha tre pezzi che vanno
  * scritti nell'ordine e con i simboli giusti, e sbagliarne uno dà un lettore
  * che non risponde e nessun modo di capire perché. Incollato l'indirizzo, il
  * resto lo scrive questa funzione.
+ *
+ * Un indirizzo che ha già la sua parola se la tiene: è di un Worker preparato
+ * altrove, e la nostra non la conosce. Il perché di quei due nomi sta in
+ * `ponte/worker.js`.
  */
 export function readerTemplateFor(workerAddress: string, secret: string): string | null {
   const raw = workerAddress.trim();
-  if (!raw || !secret) return null;
+  if (!raw) return null;
   let base: string;
+  let word: string;
   try {
     const parsed = new URL(withProtocol(raw));
     if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname) return null;
     // Solo origine e percorso: quello che Cloudflare dà è un indirizzo nudo, e
     // un eventuale `?` già scritto lì confonderebbe i nostri parametri.
     base = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+    word = parsed.searchParams.get("key") || parsed.searchParams.get("k") || secret;
   } catch {
     return null;
   }
-  return `${base}/?k=${encodeURIComponent(secret)}&u=${READER_TOKEN}`;
+  return word ? `${base}/?key=${encodeURIComponent(word)}&pass=${READER_TOKEN}` : null;
 }
 
 /**

@@ -56,6 +56,15 @@ console.log("— Un'altra app");
   }));
   check("Android: un titolo con ; e # non rompe il collegamento", fields.every((f) => f.at(-1) === "end" && f.includes(`S.title=${encodeURIComponent(title)}`)));
 
+  const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36";
+  const IPHONE_CHROME = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/150.0 Mobile/15E148 Safari/604.1";
+  const HOME_SCREEN = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+  check("il pulsante dice Safari solo a chi lo usa", [IPHONE, MAC, HOME_SCREEN].every((ua) => ext.isSafari(ua)) && ![CHROME, IPHONE_CHROME].some((ua) => ext.isSafari(ua)));
+  const opens = (name: string, device: ReturnType<typeof kind>, userAgent: string) => ext.opensInBrowser(`http://a.test:8080/movie/u/p/${name}`, device, userAgent);
+  check("un film in mp4 si apre in una scheda di ogni browser", opens("1.mp4", "altro", CHROME) && opens("1.mp4", "ios", IPHONE));
+  check("una diretta solo dove c'è il motore di Safari", opens("1.m3u8", "ios", IPHONE_CHROME) && opens("1.m3u8", "mac", MAC) && !opens("1.m3u8", "mac", CHROME) && !opens("1.m3u8", "altro", CHROME));
+  check("un mkv e un ts no: finirebbero fra i download", !opens("1.mkv", "ios", IPHONE) && !opens("1.ts", "ios", IPHONE) && !opens("1", "ios", IPHONE));
+
   const text = ext.playlistText(url, "Riga uno\nhttps://altro.test/trappola");
   check("la playlist ha una voce sola", text.trim().split("\n").length === 3 && text.trim().endsWith(url), JSON.stringify(text));
   check("il nome del file va bene ovunque", ext.playlistName("AC/DC: \"Live\"?") === "AC DC Live.m3u" && ext.playlistName("///") === "video.m3u", ext.playlistName("AC/DC: \"Live\"?"));
@@ -86,13 +95,20 @@ console.log("— Quando non parte");
   check("una connessione caduta si riprova da sola", errors.describeMediaError({ code: 2 }, mkv, true).transient === true);
   check("un pezzo rovinato no", errors.describeMediaError({ code: 3 }, mkv, true).transient === false);
 
-  const everything = [
-    ...[0, 200, 401, 404, 500].flatMap((code) => [errors.describeFailure(status(code)), errors.describeFailure(status(code), true)]),
-    ...[1, 2, 3, 4].map((code) => errors.describeMediaError({ code }, mkv, true)),
+  const throughBridge = (address: string) => `https://ponte.esempio.test/?key=segreto-2&pass=${encodeURIComponent(address)}`;
+  const everything = [url, throughBridge(url)].flatMap((address) =>
+    [0, 200, 401, 404, 418, 500].flatMap((code) => {
+      const refused = failure({ url: address, response: { code, text: "", url: address } });
+      return [errors.describeFailure(refused), errors.describeFailure(refused, true)];
+    }),
+  );
+  everything.push(
+    ...[mkv, throughBridge(mkv)].flatMap((address) => [1, 2, 3, 4].map((code) => errors.describeMediaError({ code }, address, true))),
     errors.describeUnreadable(),
     errors.describeLiveEnd(),
-  ];
-  check("nessun messaggio mostra le credenziali", everything.every((f) => !/mario|segreto/.test(f.message + f.hint)));
+  );
+  check("nessun messaggio mostra le credenziali, nemmeno passando dal ponte", everything.every((f) => !/mario|segreto/.test(f.message + f.hint)));
+  check("il formato si riconosce anche lì", errors.describeMediaError({ code: 4 }, throughBridge(mkv), true).message.includes(".mkv"));
 
   check("silenzio: nessuna risposta, con la rete accesa", errors.isSilence(status(0)) && !errors.isSilence(status(404)));
   const asked: (RequestInit | undefined)[] = [];

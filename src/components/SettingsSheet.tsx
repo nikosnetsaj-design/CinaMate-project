@@ -26,11 +26,12 @@ import { ParentalSettings } from "./ParentalSettings";
 const ImportSheet = lazy(() => import("./ImportSheet"));
 // Lo stesso per Xtream: il suo client serve solo a chi ha un abbonamento.
 const XtreamSettings = lazy(() => import("./XtreamSettings").then((m) => ({ default: m.XtreamSettings })));
+const PageReaderRecipe = lazy(() => import("./PageReaderRecipe"));
 import { LinkHostSettings } from "./LinkHostSettings";
 import { DnsGuideButton } from "./DnsGuide";
 import { useLinkHosts } from "../store/useLinkHosts";
 import { TEMPLATE_FIELDS, previewTemplate, previewCount } from "../lib/sourceTemplate";
-import { makeReaderSecret, readerAddress, readerTemplateFor } from "../lib/pageReader";
+import { readerAddress } from "../lib/pageReader";
 import { getHosts, restoreHosts } from "../player/services/hostStore";
 import { getDailySeconds, restoreDailySeconds } from "../player/services/statsAndHistory";
 import { useWatchProgress } from "../store/useWatchProgress";
@@ -378,101 +379,12 @@ function SourceTemplates() {
  * diverso: gli indirizzi dicono *dove* leggere, questo dice *chi* legge quando
  * il browser non può. Il perché per esteso sta in `lib/pageReader.ts`.
  */
-/**
- * Il Worker da incollare, per chi un lettore non ce l'ha.
- *
- * Sta qui dentro e non solo in `docs/` perché il momento in cui serve è
- * *questo*: la casella vuota davanti. Mandare a leggere un file su GitHub da un
- * telefono, mentre stai cercando di far partire un film, è il modo migliore per
- * non farlo fare a nessuno.
- *
- * La riga sullo `User-Agent` è la risposta alla domanda che si fanno tutti —
- * «non ci si può fingere un browser normale?». Da una pagina web no,
- * `User-Agent` è un forbidden header; da qui sì, ed è il posto in cui quella
- * idea funziona davvero.
- */
-const workerSnippet = (secret: string) => `export default {
-  async fetch(request) {
-    const url = new URL(request.url);
-
-    // La parola segreta è già dentro: non toccarla. Impedisce a chi
-    // trova il tuo indirizzo di usarlo come proxy a spese tue.
-    const SEGRETO = "${secret}";
-    if (url.searchParams.get("k") !== SEGRETO) {
-      return new Response("no", { status: 403 });
-    }
-
-    const target = url.searchParams.get("u");
-    if (!target) return new Response("manca u", { status: 400 });
-
-    let dest;
-    try {
-      dest = new URL(target);
-      if (!/^https?:$/.test(dest.protocol)) throw new Error();
-    } catch {
-      return new Response("indirizzo non valido", { status: 400 });
-    }
-
-    const risposta = await fetch(dest.toString(), {
-      redirect: "follow",
-      headers: {
-        // Qui lo User-Agent si può scrivere: da una pagina web no.
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-          "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-        "Accept-Language": "it-IT,it;q=0.9,en;q=0.8",
-      },
-    });
-
-    return new Response(risposta.body, {
-      status: risposta.status,
-      headers: {
-        "content-type":
-          risposta.headers.get("content-type") ?? "text/html; charset=utf-8",
-        "access-control-allow-origin": "*",
-        "cache-control": "no-store",
-      },
-    });
-  },
-};`;
-
 function PageReaderSetting() {
   const pageReader = useSettings((s) => s.pageReader);
   const setPageReader = useSettings((s) => s.setPageReader);
-  const readerSecret = useSettings((s) => s.readerSecret);
-  const setReaderSecret = useSettings((s) => s.setReaderSecret);
-  const pushToast = useLibrary((s) => s.pushToast);
   const [showHelp, setShowHelp] = useState(false);
   const [showRecipe, setShowRecipe] = useState(false);
-  const [workerAddress, setWorkerAddress] = useState("");
   const preview = readerAddress(pageReader, "https://sito.tld/film/esempio");
-
-  // La parola segreta si genera alla prima apertura della ricetta e poi resta:
-  // deve essere la stessa nel codice incollato su Cloudflare e nell'indirizzo
-  // scritto qui, o il lettore risponde «no» a tutto senza spiegare perché.
-  const secret = readerSecret || "";
-  function openRecipe() {
-    if (!readerSecret) setReaderSecret(makeReaderSecret());
-    setShowRecipe((v) => !v);
-  }
-
-  const snippet = workerSnippet(secret || "genera-aprendo-la-ricetta");
-
-  async function copyWorker() {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      pushToast("success", t("SettingsSheet.codice_copiato_incollalo_nell"));
-    } catch {
-      pushToast("error", t("SettingsSheet.il_browser_non_ha"));
-    }
-  }
-
-  /** Dall'indirizzo che dà Cloudflare al modello completo, senza scriverlo. */
-  function applyWorkerAddress(raw: string) {
-    setWorkerAddress(raw);
-    const template = readerTemplateFor(raw, secret);
-    if (template) setPageReader(template);
-  }
 
   return (
     <div>
@@ -511,7 +423,7 @@ function PageReaderSetting() {
         </button>
         <button
           type="button"
-          onClick={openRecipe}
+          onClick={() => setShowRecipe((v) => !v)}
           aria-expanded={showRecipe}
           className="btn btn-secondary btn-sm"
         >
@@ -520,53 +432,10 @@ function PageReaderSetting() {
       </div>
 
       {showRecipe && (
-        <div className="mt-2 flex flex-col gap-2 rounded-md bg-surface-2 p-4 text-sm text-text-muted">
-          <p className="text-text-muted">
-            {t("SettingsSheet.due_cose_da_incollare")}
-          </p>
-
-          <p className="font-medium text-text">
-            {t("SettingsSheet.1_su")} <span className="font-mono">{t("SettingsSheet.dash_cloudflare_com")}</span> {t("SettingsSheet.workers_amp_pages_create")}
-          </p>
-          <pre className="max-h-52 overflow-auto rounded-sm bg-surface p-3 font-mono text-xs leading-relaxed text-text-muted">
-            {snippet}
-          </pre>
-          <button
-            type="button"
-            onClick={copyWorker}
-            className="btn btn-primary btn-sm self-start"
-          >
-            {t("SettingsSheet.copia_il_codice")}
-          </button>
-          <p>
-            {t("SettingsSheet.la_parola_segreta_e")} <span className="text-text-muted">{t("SettingsSheet.deploy")}</span>.
-          </p>
-
-          <p className="mt-1 font-medium text-text">
-            {t("SettingsSheet.2_cloudflare_ti_da")}
-          </p>
-          <input
-            value={workerAddress}
-            onChange={(e) => applyWorkerAddress(e.target.value)}
-            inputMode="url"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            aria-label={t("SettingsSheet.l_indirizzo_che_ti")}
-            placeholder={t("SettingsSheet.qualcosa_tuonome_workers_dev")}
-            className="field w-full font-mono"
-          />
-          {workerAddress.trim() && (
-            <p className={readerTemplateFor(workerAddress, secret) ? "text-text-muted" : "text-text-faint"}>
-              {readerTemplateFor(workerAddress, secret)
-                ? t("SettingsSheet.fatto_il_lettore_e")
-                : t("SettingsSheet.quell_indirizzo_non_si")}
-            </p>
-          )}
-
-          <p className="pt-3 shadow-[inset_0_1px_0_var(--separator)]">
-            {t("SettingsSheet.la_riga_sullo")} <span className="font-mono">{t("SettingsSheet.user_agent")}</span> {t("SettingsSheet.e_il_punto_in")}
-          </p>
+        <div className="mt-2 rounded-md bg-surface-2 p-4">
+          <Suspense fallback={<div className="skeleton h-72 rounded-md" aria-hidden="true" />}>
+            <PageReaderRecipe done={t("SettingsSheet.fatto_il_lettore_e")} />
+          </Suspense>
         </div>
       )}
 
@@ -1122,7 +991,7 @@ function SettingsForm() {
         {panel === "linkhost" && <LinkHostSettings />}
         {panel === "xtream" && (
           <Suspense fallback={<div className="skeleton h-72 rounded-md" aria-hidden="true" />}>
-            <XtreamSettings onOpenReader={() => setPanel("sorgenti")} />
+            <XtreamSettings />
           </Suspense>
         )}
         {panel === "info" && <AboutPanel />}

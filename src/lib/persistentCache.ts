@@ -36,6 +36,8 @@ export const TTL = {
   static: 7 * 24 * 60 * 60 * 1000,
   /** Cataloghi che si muovono davvero: tendenze, uscite, "al cinema ora". */
   feed: 3 * 60 * 60 * 1000,
+  /** Quello che la rete non può ridare: l'elenco letto da un file scelto a mano. */
+  forever: Infinity,
 } as const;
 
 interface StoredEntry {
@@ -182,8 +184,8 @@ export class TieredCache<T> {
    * Scrive su entrambi i livelli. La scrittura su disco non si aspetta: chi
    * chiama ha già il dato in mano e non deve restare fermo per un archivio.
    */
-  set(key: string, value: T): void {
-    const expires = Date.now() + this.ttlMs;
+  set(key: string, value: T, ttlMs = this.ttlMs): void {
+    const expires = Date.now() + ttlMs;
     this.memory.set(key, { value, expires });
     void idbWrite({ key: this.full(key), value, expires }).catch(() => {
       /* già ingoiato dentro idbWrite */

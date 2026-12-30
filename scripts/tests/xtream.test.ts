@@ -15,6 +15,7 @@ const { resolvePlayable } = await import("../../src/player/resolveSource.ts");
 const { buildPlayerCatalog } = await import("../../src/player/fromLibrary.ts");
 const { useXtream } = await import("../../src/store/useXtream.ts");
 const { useSettings } = await import("../../src/store/useSettings.ts");
+const { BRIDGE_HEADER } = await import("../../src/lib/pageReader.ts");
 
 let failures = 0;
 function check(name: string, cond: boolean, detail = "") {
@@ -34,19 +35,19 @@ async function reason(work: Promise<unknown>): Promise<string> {
 }
 
 const SERVER = "https://tv.esempio.test:8443";
-const account = (over = {}) => ({ id: "a1", server: SERVER, username: "mario", password: "segreto-1", viaReader: false, ...over });
+const account = (over = {}) => ({ id: "a1", server: SERVER, username: "mario", password: "segreto-1", via: "diretto" as const, ...over });
 
 /** Un finto server: riceve l'azione e risponde. Registra ogni indirizzo chiamato. */
 let calls: string[] = [];
-type Reply = unknown | { status: number; body: string } | (() => never);
+type Reply = unknown | { status: number; body: string; headers?: Record<string, string> } | (() => never);
 function serve(handler: (url: URL, init?: RequestInit) => Reply) {
   calls = [];
   (globalThis as any).fetch = async (input: string, init?: RequestInit) => {
     calls.push(String(input));
-    const answer = handler(new URL(String(input)), init);
+    const answer = await handler(new URL(String(input)), init);
     if (typeof answer === "function") return (answer as () => never)();
-    const raw = answer as { status?: number; body?: string };
-    if (raw && typeof raw === "object" && typeof raw.body === "string") return new Response(raw.body, { status: raw.status });
+    const raw = answer as { status?: number; body?: string; headers?: Record<string, string> };
+    if (raw && typeof raw === "object" && typeof raw.body === "string") return new Response(raw.body, { status: raw.status, headers: raw.headers });
     return new Response(JSON.stringify(answer), { status: 200 });
   };
 }
@@ -70,9 +71,25 @@ console.log("— L'indirizzo");
   check("con il lettore http resta, ma per ultimo", same(x.serversToTry(http, true, true), ["https://tv.esempio.test:8080", "https://tv.esempio.test", "http://tv.esempio.test:8080"]));
   check("da una pagina http vale prima quello scritto", x.serversToTry(http, false, false)[0] === "http://tv.esempio.test:8080");
   check("https scritto resta l'unico", same(x.serversToTry(x.parseXtreamAddress("https://tv.esempio.test:8443")!, true, true), ["https://tv.esempio.test:8443"]));
+  const spare = x.spareServers(http, true, false);
+  check("le porte sicure più comuni sono l'ultima prova", spare.length > 3 && spare.every((s) => /^https:\/\/tv\.esempio\.test:\d+$/.test(s)), spare.join(" "));
+  check("ma solo quando servono: pagina https, senza lettore, senza un https già scritto", [x.spareServers(http, false, false), x.spareServers(http, true, true), x.spareServers(x.parseXtreamAddress("https://tv.esempio.test")!, true, false)].every((s) => s.length === 0));
   check("la porta 80 non diventa https:80", !x.serversToTry(x.parseXtreamAddress("tv.esempio.test:80")!, false, false).some((u) => u === "https://tv.esempio.test:80"));
 
-  check("un server http non parte in una pagina https", !x.canPlayHere({ server: "http://a.b" }, true) && x.canPlayHere({ server: "http://a.b" }, false) && x.canPlayHere({ server: "https://a.b" }, true));
+  const playsHere = (server: string, via: "diretto" | "lettore" | "ponte" | "file", securePage = true) => x.canPlayHere({ server, via }, securePage);
+  check("un server http non parte in una pagina https", !playsHere("http://a.b", "diretto") && playsHere("http://a.b", "diretto", false) && playsHere("https://a.b", "diretto"));
+  check("né leggendo solo gli elenchi, da un lettore o da un file", !playsHere("http://a.b", "lettore") && !playsHere("http://a.b", "file") && playsHere("https://a.b", "file"));
+  useSettings.getState().setPageReader("https://ponte.test/?k=1&u={url}");
+  check("con un ponte sì", playsHere("http://a.b", "ponte"));
+  useSettings.getState().setPageReader("");
+  check("se il ponte è stato tolto dalle impostazioni no", !playsHere("http://a.b", "ponte"));
+
+  const file = (address: string, username = "mario", password = "p&s") => x.playlistUrl({ address, username, password });
+  check("il link del file dell'elenco", file("tv.esempio.test:8080") === "http://tv.esempio.test:8080/get.php?username=mario&password=p%26s&type=m3u_plus&output=ts", String(file("tv.esempio.test:8080")));
+  check("resta com'è scritto, percorso compreso", file("https://tv.esempio.test/xtream/player_api.php")?.startsWith("https://tv.esempio.test/xtream/get.php?") === true);
+  check("dal link della playlist prende anche le credenziali", file("http://a.b:80/get.php?username=u&password=p", "", "")?.startsWith("http://a.b:80/get.php?username=u&password=p&") === true);
+  check("senza credenziali non c'è un file da scaricare", file("a.b", "", "") === null && file("", "u", "p") === null);
+
   check("credenziali con caratteri speciali restano dentro il loro pezzo", x.movieUrl(account({ username: "a/b", password: "c?d#e" }), "7", "MP4") === `${SERVER}/movie/a%2Fb/c%3Fd%23e/7.mp4`);
   check("un'estensione strana non entra nell'indirizzo", x.movieUrl(account(), "7", "mp4/../../x").endsWith("/7.mp4"));
 }
@@ -101,8 +118,20 @@ console.log("— L'accesso");
   const done = await x.connectXtream({ address: "http://tv.esempio.test:8443", username: " mario ", password: "segreto-1" }, { viaReader: false, securePage: true });
   check("http scritto, https trovato", done.login.server === SERVER && done.login.username === "mario");
 
-  serve(() => refuse);
+  check("ci arriva da solo", done.via === "diretto");
+
   const input = { address: "http://tv.esempio.test:8080", username: "mario", password: "segreto-1" };
+  serve((url) => (url.port === "2096" ? ok : url.port === "8443" ? { status: 200, body: "<html>un altro pannello</html>" } : refuse));
+  const aside = await x.connectXtream(input, { viaReader: false, securePage: true });
+  check("https su una porta sua si trova", aside.login.server === "https://tv.esempio.test:2096", aside.login.server);
+  serve((url) => (url.port === "8080" ? new Promise(() => {}) : url.port === "" ? ok : refuse));
+  const waited = performance.now();
+  const slow = await x.connectXtream(input, { viaReader: false, securePage: true });
+  check("una porta che tace non fa aspettare dieci secondi", slow.login.server === "https://tv.esempio.test" && performance.now() - waited < 5_000, `${Math.round(performance.now() - waited)} ms`);
+  serve((url) => (url.port === "8443" ? { status: 200, body: "<html>un altro pannello</html>" } : refuse));
+  check("quello che c'è lì accanto non racconta niente dell'abbonamento", (await reason(x.connectXtream(input, { viaReader: false, securePage: true }))) === "solo-http");
+
+  serve(() => refuse);
   check("nessuno risponde in https: parla solo http", (await reason(x.connectXtream(input, { viaReader: false, securePage: true }))) === "solo-http");
   check("lo stesso server da una pagina http è solo spento", (await reason(x.connectXtream(input, { viaReader: false, securePage: false }))) === "non-raggiungibile");
   serve((_, init) => (init?.mode === "no-cors" ? {} : refuse));
@@ -122,6 +151,32 @@ console.log("— L'accesso");
   useSettings.getState().setPageReader("https://lettore.test/?u={url}");
   await x.connectXtream(input, { viaReader: true, securePage: true });
   check("con il sì, la richiesta passa da lui", calls.length === 1 && calls[0].startsWith("https://lettore.test/?u=https%3A%2F%2Ftv.esempio.test%3A8080%2Fplayer_api.php"), calls[0]);
+
+  // Un ponte risponde anche per il server: lo dice nell'intestazione.
+  const bridge = (says: string, value: unknown, status = 200) => ({ status, body: JSON.stringify(value), headers: { [BRIDGE_HEADER]: says } });
+  const target = (url: URL) => new URL(url.searchParams.get("u") ?? "http://niente.test");
+  const viaReader = { viaReader: true, securePage: true };
+  serve(() => ok);
+  check("un lettore che non dice altro porta solo gli elenchi", (await x.connectXtream(input, viaReader)).via === "lettore");
+  serve((url) => (target(url).protocol === "http:" ? bridge("ok", ok) : bridge("muto", "", 502)));
+  const crossed = await x.connectXtream(input, viaReader);
+  check("un ponte si riconosce, e arriva al server che parla solo http", crossed.via === "ponte" && crossed.login.server === "http://tv.esempio.test:8080", JSON.stringify(crossed));
+  serve(() => bridge("parola", "no", 403));
+  check("la parola segreta sbagliata si distingue da un rifiuto del server", (await reason(x.connectXtream(input, viaReader))) === "ponte-chiuso" && calls.length === 1);
+  serve(() => bridge("muto", "", 502));
+  check("il ponte c'è, il server no", (await reason(x.connectXtream(input, viaReader))) === "non-raggiungibile");
+  serve(() => refuse);
+  check("non c'è nemmeno il ponte", (await reason(x.connectXtream(input, viaReader))) === "ponte-muto");
+
+  const home = account({ server: "http://tv.esempio.test:8080", via: "ponte" });
+  (globalThis as any).location = { protocol: "https:" };
+  const carried = x.addressHere(home, x.movieUrl(home, "7", "mp4"));
+  check("un film da un server http passa dal ponte", target(new URL(carried)).href === "http://tv.esempio.test:8080/movie/mario/segreto-1/7.mp4", carried);
+  const secured = account({ via: "ponte" });
+  check("da uno https no: lo può prendere la pagina", x.addressHere(secured, x.movieUrl(secured, "7", "mp4")) === `${SERVER}/movie/mario/segreto-1/7.mp4`);
+  check("un canale sì, perché la playlist va letta", x.addressHere(secured, x.channelUrl(secured, "10")).startsWith("https://lettore.test/"));
+  check("senza ponte gli indirizzi restano i loro", x.addressHere(account(), x.channelUrl(account(), "10")) === `${SERVER}/live/mario/segreto-1/10.m3u8`);
+  delete (globalThis as any).location;
   serve(() => ok);
   await x.connectXtream({ ...input, address: SERVER }, { viaReader: false, securePage: true });
   check("senza il sì non ci passa, anche se è configurato", calls.every((c) => !c.includes("lettore.test")));
@@ -409,6 +464,11 @@ console.log("— L'account sul dispositivo");
   check("le scelte non contengono indirizzi", !JSON.stringify(saved.picks).includes("segreto") && !JSON.stringify(saved.picks).includes("http"));
   useXtream.getState().connect(account({ id: "a2", password: "nuova" }), profile);
   check("cambiare password non perde i preferiti", same(useXtream.getState().favourites, ["10"]));
+  useXtream.getState().setPick("s1", { kind: "serie", id: "7", name: "y", group: "", ext: "" });
+  useXtream.getState().connect(account({ id: "a2", server: "http://tv.esempio.test:8080", via: "ponte" }), profile);
+  check("né passare dal ponte: cambia la porta, il server è lo stesso", same(useXtream.getState().favourites, ["10"]) && same(Object.keys(useXtream.getState().picks), ["t1", "s1"]));
+  useXtream.getState().connect(account({ id: "a2", via: "file" }), null);
+  check("con un file le serie cambiano numero, i film no", same(Object.keys(useXtream.getState().picks), ["t1"]) && useXtream.getState().profile === null);
   useXtream.getState().connect(account({ id: "a3", server: "https://altro.test" }), profile);
   check("cambiare server sì: i numeri sono i suoi", useXtream.getState().favourites.length === 0 && same(useXtream.getState().picks, {}));
   useXtream.getState().disconnect();
@@ -423,6 +483,10 @@ console.log("— L'account sul dispositivo");
   const dirty = await reopen({ account: account(), profile: "?", searchOnPlay: "sì", favourites: ["10", 3, null], picks: { t1: { kind: "film", id: "502", name: "x", group: "", ext: "mkv" }, t2: { kind: "canale" }, t3: 4 } });
   check("un dato rovinato non scollega l'account", dirty.account?.username === "mario" && dirty.profile === null && dirty.searchOnPlay === true && dirty.openOutside === false);
   check("restano solo le scelte leggibili", same(dirty.favourites, ["10"]) && same(Object.keys(dirty.picks), ["t1"]));
+  const { via: _, ...older } = account();
+  const vias: string[] = [];
+  for (const over of [{ viaReader: true }, { viaReader: false }, { via: "piccione" }]) vias.push((await reopen({ account: { ...older, ...over } })).account?.via);
+  check("un account salvato prima del ponte resta collegato", same(vias, ["lettore", "diretto", "diretto"]), vias.join(" "));
   const halved = await reopen({ account: { server: SERVER, username: "mario" }, favourites: ["10"] });
   check("un account a metà è nessun account", halved.account === null && halved.favourites.length === 0);
   check("un archivio illeggibile pure", (await reopen("{rotto")).account === null);
