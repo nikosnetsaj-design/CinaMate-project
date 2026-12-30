@@ -105,9 +105,12 @@ export function XtreamPanel({
             {t("player_XtreamPanel.torna_alla_ricerca")}
           </button>
         )}
-        <button type="button" className="pv-btn-secondary" disabled={busy} onClick={() => onSearch(true)}>
-          {t("player_XtreamPanel.aggiorna_l_elenco")}
-        </button>
+        {/* Un elenco letto da un file non si può richiedere: si cambia nelle impostazioni. */}
+        {account.via !== "file" && (
+          <button type="button" className="pv-btn-secondary" disabled={busy} onClick={() => onSearch(true)}>
+            {t("player_XtreamPanel.aggiorna_l_elenco")}
+          </button>
+        )}
         {onOpenElsewhere && (
           <button type="button" className="pv-btn-secondary" onClick={onOpenElsewhere}>
             {t("player_Overlays.apri_in_un_altra_app")}

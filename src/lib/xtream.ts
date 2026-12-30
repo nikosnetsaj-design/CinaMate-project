@@ -1,5 +1,5 @@
 import { isRecord } from "./localStore";
-import { readerFor } from "./pageReader";
+import { BRIDGE_HEADER, hasPageReader, readerFor } from "./pageReader";
 
 /**
  * Il client Xtream: come un abbonamento IPTV elenca canali, film e serie.
@@ -16,10 +16,12 @@ import { readerFor } from "./pageReader";
  * Tre limiti del browser, dichiarati qui perché decidono cosa si può promettere:
  *
  *   - da una pagina `https` un server che parla solo `http` non si può nemmeno
- *     chiamare: né per gli elenchi né per il video;
+ *     chiamare: né per gli elenchi né per il video. Restano due strade: un ponte
+ *     tuo, che porta gli uni e gli altri, o il file della playlist, che il
+ *     browser scarica in una pagina sua (vedi `xtreamFile.ts`);
  *   - un server senza header CORS risponde, ma il browser non lascia leggere la
- *     risposta. Per gli elenchi la seconda strada è il lettore di pagine, che
- *     però vede utente e password: si usa solo con un sì esplicito;
+ *     risposta. Le strade sono le stesse, e il ponte vede utente e password: si
+ *     usa solo con un sì esplicito;
  *   - utente e password stanno dentro ogni indirizzo. Per questo nessun errore
  *     di questo file contiene un indirizzo: finirebbe nel registro.
  */
@@ -31,11 +33,21 @@ export interface XtreamLogin {
   password: string;
 }
 
+/**
+ * Da dove passa quello che si chiede al server:
+ *
+ *   - `diretto`: ci parla il browser;
+ *   - `lettore`: gli elenchi li legge il lettore di pagine, i video no;
+ *   - `ponte`: il lettore sa portare anche i video (`ponte/worker.js`);
+ *   - `file`: gli elenchi stanno in un file `.m3u` scelto a mano, e al server non
+ *     si chiede niente.
+ */
+export type XtreamVia = "diretto" | "lettore" | "ponte" | "file";
+
 export interface XtreamAccount extends XtreamLogin {
   /** Chiave della cache degli elenchi: a caso, così non dice niente di nessuno. */
   id: string;
-  /** Gli elenchi passano dal lettore di pagine, con il sì di chi lo ha acceso. */
-  viaReader: boolean;
+  via: XtreamVia;
 }
 
 /** Quello che il server dice dell'abbonamento. */
@@ -59,6 +71,11 @@ export type XtreamFailure =
   | "solo-http"
   | "non-leggibile"
   | "lettore-mancante"
+  | "ponte-muto"
+  | "ponte-chiuso"
+  | "elenco-mancante"
+  | "file-non-valido"
+  | "file-vuoto"
   | "troppo-tempo"
   | "non-raggiungibile";
 
@@ -132,18 +149,36 @@ export function parseXtreamAddress(raw: string): ParsedAddress | null {
  * quindi si prova per prima; `http` resta in coda solo dove è chiamabile.
  */
 export function serversToTry(address: ParsedAddress, securePage: boolean, viaReader: boolean): string[] {
-  const at = (scheme: "http" | "https", port: string) => {
-    const isDefault = !port || (scheme === "https" ? port === "443" : port === "80");
-    return `${scheme}://${address.host}${isDefault ? "" : `:${port}`}${address.path}`;
-  };
-  if (address.scheme === "https") return [at("https", address.port)];
+  if (address.scheme === "https") return [serverAt(address, "https", address.port)];
 
-  const secure = [at("https", address.port === "80" ? "" : address.port), at("https", "")];
-  const plain = address.port === "443" ? [] : [at("http", address.port)];
+  const secure = [serverAt(address, "https", address.port === "80" ? "" : address.port), serverAt(address, "https", "")];
+  const plain = address.port === "443" ? [] : [serverAt(address, "http", address.port)];
   if (viaReader) return unique([...secure, ...plain]);
   if (securePage) return unique(secure);
   // Su una pagina http (il server di casa, lo sviluppo) vale quello che è scritto.
   return unique(address.scheme === "http" ? [...plain, ...secure] : [...secure, ...plain]);
+}
+
+/**
+ * Dove un pannello tiene l'`https` quando non è sulla porta scritta né sulla 443:
+ * le porte sicure di Cloudflare, che molti ci mettono davanti, e quella che
+ * Xtream Codes usa di suo.
+ */
+const SPARE_SECURE_PORTS = ["8443", "2053", "2083", "2087", "2096", "25463"];
+
+/**
+ * L'ultima possibilità prima di dire «solo http», e solo da una pagina `https`.
+ * Su quelle porte può esserci tutt'altro — il pannello di chi affitta il server —
+ * quindi vale un sì, mentre un errore non racconta niente dell'abbonamento.
+ */
+export function spareServers(address: ParsedAddress, securePage: boolean, viaReader: boolean): string[] {
+  if (!securePage || viaReader || address.scheme === "https") return [];
+  return SPARE_SECURE_PORTS.filter((port) => port !== address.port).map((port) => serverAt(address, "https", port));
+}
+
+function serverAt(address: ParsedAddress, scheme: "http" | "https", port: string): string {
+  const isDefault = !port || (scheme === "https" ? port === "443" : port === "80");
+  return `${scheme}://${address.host}${isDefault ? "" : `:${port}`}${address.path}`;
 }
 
 function unique(values: string[]): string[] {
@@ -154,12 +189,30 @@ export function pageIsSecure(): boolean {
   return typeof location !== "undefined" && location.protocol === "https:";
 }
 
+/** Se una pagina come questa può usare quel server da sola. Un `http` da una pagina `https` no, mai. */
+export function pageCanUse(server: string, securePage = pageIsSecure()): boolean {
+  return !(securePage && server.startsWith("http:"));
+}
+
 /**
- * Se il video di questo server può partire dentro la pagina. Un `http` dentro
- * una pagina `https` no, mai: lì l'unica strada è un'altra app.
+ * Se il video può partire dentro la pagina: o ci arriva da sola, o c'è un ponte.
+ * Il ponte dev'esserci ancora: dalle impostazioni si può togliere.
  */
-export function canPlayHere(account: Pick<XtreamLogin, "server">, securePage = pageIsSecure()): boolean {
-  return !(securePage && account.server.startsWith("http:"));
+export function canPlayHere(account: Pick<XtreamAccount, "server" | "via">, securePage = pageIsSecure()): boolean {
+  return (account.via === "ponte" && hasPageReader()) || pageCanUse(account.server, securePage);
+}
+
+/**
+ * L'indirizzo da dare al lettore video dentro la pagina. Alle altre app va
+ * quello del server: loro ci arrivano da sole.
+ *
+ * Il ponte porta solo quello che la pagina non può prendersi: da un server in
+ * `https` un film parte anche senza, un canale no, perché le sue playlist
+ * vogliono un permesso (CORS) che un server così non dà.
+ */
+export function addressHere(account: XtreamAccount, url: string): string {
+  const needsBridge = !pageCanUse(account.server) || url.endsWith(".m3u8");
+  return account.via === "ponte" && needsBridge ? (readerFor(url) ?? url) : url;
 }
 
 /** Il nome del server da mostrare: senza protocollo e senza credenziali. */
@@ -197,8 +250,28 @@ export function episodeUrl(account: XtreamLogin, id: string, ext: string): strin
   return streamUrl(account, "series", id, safeExt(ext));
 }
 
+/**
+ * Il file con dentro tutto l'abbonamento. CineMate non lo può scaricare, ma chi
+ * guarda sì: in una pagina a parte il divieto delle pagine sicure non vale.
+ */
+export function playlistUrl(input: ConnectInput): string | null {
+  const address = parseXtreamAddress(input.address);
+  const { username, password } = credentialsOf(input, address);
+  if (!address || !username || !password) return null;
+  const query = new URLSearchParams({ username, password, type: "m3u_plus", output: "ts" });
+  const port = address.port ? `:${address.port}` : "";
+  return `${address.scheme ?? "http"}://${address.host}${port}${address.path}/get.php?${query.toString()}`;
+}
+
+function credentialsOf(input: ConnectInput, address: ParsedAddress | null): Pick<XtreamLogin, "username" | "password"> {
+  return {
+    username: input.username.trim() || (address?.username ?? ""),
+    password: input.password.trim() || (address?.password ?? ""),
+  };
+}
+
 /** L'estensione arriva dal server e finisce in un indirizzo: solo lettere e cifre. */
-function safeExt(ext: string): string {
+export function safeExt(ext: string): string {
   return /^[a-z0-9]{2,5}$/i.test(ext) ? ext.toLowerCase() : "mp4";
 }
 
@@ -214,6 +287,8 @@ const PROBE_TIMEOUT_MS = 6_000;
 interface RequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Quando la richiesta non riesce, controllare se almeno il server è acceso. */
+  probe?: boolean;
 }
 
 function apiUrl(account: XtreamLogin, params: Record<string, string>): string {
@@ -224,6 +299,8 @@ function apiUrl(account: XtreamLogin, params: Record<string, string>): string {
 interface Answer {
   status: number;
   body: string;
+  /** Cosa dice di sé il ponte, quando a rispondere è un ponte (vedi `BRIDGE_HEADER`). */
+  bridge: string | null;
 }
 
 /**
@@ -248,7 +325,11 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs: number, sig
       credentials: "omit",
       referrerPolicy: "no-referrer",
     });
-    return { status: response.status, body: init.mode === "no-cors" ? "" : await response.text() };
+    return {
+      status: response.status,
+      body: init.mode === "no-cors" ? "" : await response.text(),
+      bridge: response.headers.get(BRIDGE_HEADER),
+    };
   } catch (error) {
     if (expired) throw new XtreamError("troppo-tempo");
     throw error;
@@ -259,10 +340,10 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs: number, sig
 }
 
 /** Se a quell'indirizzo c'è qualcuno, anche se non si lascia leggere. */
-async function isAlive(server: string, signal?: AbortSignal): Promise<boolean> {
+async function isAlive(server: string, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
   try {
     // La radice del server, senza credenziali: per sapere se è acceso non servono.
-    await timedFetch(`${server}/`, { mode: "no-cors" }, PROBE_TIMEOUT_MS, signal);
+    await timedFetch(`${server}/`, { mode: "no-cors" }, timeoutMs, signal);
     return true;
   } catch {
     return false;
@@ -270,33 +351,48 @@ async function isAlive(server: string, signal?: AbortSignal): Promise<boolean> {
 }
 
 async function request(account: XtreamAccount, params: Record<string, string>, options: RequestOptions = {}): Promise<unknown> {
-  const { signal, timeoutMs = LIST_TIMEOUT_MS } = options;
+  return (await ask(account, params, options)).value;
+}
+
+async function ask(
+  account: XtreamAccount,
+  params: Record<string, string>,
+  options: RequestOptions,
+): Promise<{ value: unknown; bridge: boolean }> {
+  const { signal, timeoutMs = LIST_TIMEOUT_MS, probe = true } = options;
+  if (account.via === "file") throw new XtreamError("elenco-mancante");
+  const throughReader = account.via !== "diretto";
   const target = apiUrl(account, params);
   let address = target;
-  if (account.viaReader) {
+  if (throughReader) {
     const relay = readerFor(target);
     if (!relay) throw new XtreamError("lettore-mancante");
     address = relay;
-  } else if (!canPlayHere(account)) {
+  } else if (!pageCanUse(account.server)) {
     throw new XtreamError("solo-http");
   }
 
+  const started = Date.now();
   let answer: Answer;
   try {
     answer = await timedFetch(address, {}, timeoutMs, signal);
   } catch (error) {
     if (error instanceof XtreamError || signal?.aborted) throw error;
     // Il browser dà lo stesso errore per «spento» e «non ti lascio leggere»:
-    // li distingue un secondo tentativo a cui basta che qualcuno risponda.
-    if (account.viaReader) throw new XtreamError("non-raggiungibile");
-    throw new XtreamError((await isAlive(account.server, signal)) ? "non-leggibile" : "non-raggiungibile");
+    // li distingue un secondo tentativo a cui basta che qualcuno risponda. Sta
+    // dentro il tempo del primo: chi ci ha messo tanto a fallire è spento.
+    if (throughReader) throw new XtreamError("ponte-muto");
+    const left = Math.min(PROBE_TIMEOUT_MS, started + timeoutMs - Date.now());
+    throw new XtreamError(probe && (await isAlive(account.server, left, signal)) ? "non-leggibile" : "non-raggiungibile");
   }
 
+  if (answer.bridge === "parola") throw new XtreamError("ponte-chiuso");
+  if (answer.bridge === "muto") throw new XtreamError("non-raggiungibile");
   if (answer.status === 401 || answer.status === 403) throw new XtreamError("rifiutato");
   if (answer.status === 429 || answer.status === 503) throw new XtreamError("occupato");
   if (answer.status < 200 || answer.status > 299) throw new XtreamError("non-xtream");
   try {
-    return JSON.parse(answer.body);
+    return { value: JSON.parse(answer.body), bridge: answer.bridge !== null };
   } catch {
     throw new XtreamError("non-xtream");
   }
@@ -348,6 +444,7 @@ const FAILURE_ORDER: XtreamFailure[] = [
   "non-xtream",
   "troppo-tempo",
   "non-raggiungibile",
+  "ponte-muto",
 ];
 
 export interface ConnectInput {
@@ -356,8 +453,26 @@ export interface ConnectInput {
   password: string;
 }
 
+/** Chi risponde così ha chiuso la questione: riprovare altrove non cambia niente. */
+const FINAL_FAILURES: XtreamFailure[] = ["scaduto", "sospeso", "credenziali", "lettore-mancante", "ponte-chiuso"];
+
+export interface Connection {
+  login: XtreamLogin;
+  profile: XtreamProfile;
+  via: XtreamVia;
+}
+
+/** Il tempo che ha il primo indirizzo prima che si provino anche gli altri. */
+const HEAD_START_MS = 3_000;
+/** Quanto si aspettano gli altri da una pagina `https`: sono quasi sempre porte chiuse. */
+const SECOND_CHOICE_TIMEOUT_MS = 6_000;
+
 /**
  * Prova a entrare e dice con quale indirizzo ci è riuscito.
+ *
+ * Il primo indirizzo parte da solo: se risponde, che sia un sì o un no, le
+ * stesse credenziali non girano su altre porte. Se tace partono gli altri, tutti
+ * insieme: chi aspetta una spiegazione non ha voglia di contare i secondi.
  *
  * Se nessuno risponde, l'errore è quello più utile fra quelli raccolti: con un
  * indirizzo `http` scritto su una pagina `https` il fatto che conta non è
@@ -366,28 +481,50 @@ export interface ConnectInput {
 export async function connectXtream(
   input: ConnectInput,
   options: { viaReader: boolean; signal?: AbortSignal; securePage?: boolean },
-): Promise<{ login: XtreamLogin; profile: XtreamProfile }> {
+): Promise<Connection> {
   const { viaReader, signal, securePage = pageIsSecure() } = options;
   const address = parseXtreamAddress(input.address);
   if (!address) throw new XtreamError("indirizzo");
-  const username = input.username.trim() || address.username;
-  const password = input.password.trim() || address.password;
+  const { username, password } = credentialsOf(input, address);
   if (!username || !password) throw new XtreamError("credenziali");
 
-  const failures: XtreamError[] = [];
-  for (const server of serversToTry(address, securePage, viaReader)) {
+  const enter = async (server: string, options: RequestOptions): Promise<Connection | XtreamError> => {
     const login: XtreamLogin = { server, username, password };
+    const via: XtreamVia = viaReader ? "lettore" : "diretto";
     try {
-      const profile = await fetchProfile({ ...login, id: "", viaReader }, signal);
-      return { login, profile };
+      const { value, bridge } = await ask({ ...login, id: "", via }, {}, { signal, ...options });
+      return { login, profile: readProfile(value), via: viaReader && bridge ? "ponte" : via };
     } catch (error) {
-      if (signal?.aborted || !(error instanceof XtreamError)) throw error;
-      // Chi ha risposto con un motivo suo ha chiuso la questione: provare le
-      // altre porte ripeterebbe le stesse credenziali allo stesso server.
-      if (["scaduto", "sospeso", "credenziali", "lettore-mancante"].includes(error.failure)) throw error;
-      failures.push(error);
+      // Un no motivato chiude la questione quanto un sì; il resto è una porta muta.
+      if (error instanceof XtreamError && FINAL_FAILURES.includes(error.failure)) return error;
+      throw error;
     }
+  };
+
+  const [first, ...others] = serversToTry(address, securePage, viaReader);
+  const spare = spareServers(address, securePage, viaReader);
+  const attempts = [enter(first, { timeoutMs: LOGIN_TIMEOUT_MS })];
+  const answered = await Promise.race([
+    attempts[0].then(() => true, () => false),
+    new Promise<boolean>((later) => setTimeout(later, HEAD_START_MS, false)),
+  ]);
+  if (!answered) {
+    const timeoutMs = securePage && !viaReader ? SECOND_CHOICE_TIMEOUT_MS : LOGIN_TIMEOUT_MS;
+    attempts.push(
+      ...others.map((server) => enter(server, { timeoutMs })),
+      ...spare.map((server) => enter(server, { timeoutMs, probe: false })),
+    );
   }
+
+  let failures: XtreamError[] = [];
+  const answer = await Promise.any(attempts).catch((silence: AggregateError) => {
+    const reasons = silence.errors.slice(0, 1 + others.length);
+    failures = reasons.map((e) => (e instanceof XtreamError ? e : new XtreamError("non-raggiungibile")));
+    return null;
+  });
+  signal?.throwIfAborted();
+  if (answer instanceof XtreamError) throw answer;
+  if (answer) return answer;
 
   const best = FAILURE_ORDER.map((kind) => failures.find((f) => f.failure === kind)).find(Boolean);
   const unreachable = !best || best.failure === "non-raggiungibile" || best.failure === "troppo-tempo";
@@ -474,7 +611,7 @@ function number(value: unknown): number | null {
 const ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", "#39": "'", "#039": "'" };
 
 /** Qualche pannello salva i nomi già scappati per l'HTML: `Fast &amp; Furious`. */
-function label(value: unknown): string {
+export function label(value: unknown): string {
   return text(value).replace(/&(#?\w+);/g, (whole, code: string) => ENTITIES[code.toLowerCase()] ?? whole);
 }
 
@@ -530,7 +667,7 @@ export function readChannels(value: unknown, categories: XtreamCategory[]): Xtre
 }
 
 /** Solo immagini da un indirizzo: il valore finisce in `src`. */
-function httpImage(value: unknown): string {
+export function httpImage(value: unknown): string {
   const url = text(value);
   return /^https?:\/\//i.test(url) ? url : "";
 }

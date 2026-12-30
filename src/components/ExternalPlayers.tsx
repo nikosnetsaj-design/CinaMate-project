@@ -1,8 +1,16 @@
 import type { ReactNode } from "react";
 import { useLibrary } from "../store/useLibrary";
-import { deviceKind, externalPlayers, playlistName, playlistText, type ExternalPlayer } from "../lib/externalPlayer";
+import {
+  deviceKind,
+  externalPlayers,
+  isSafari,
+  opensInBrowser,
+  playlistName,
+  playlistText,
+  type ExternalPlayer,
+} from "../lib/externalPlayer";
 import { downloadFile } from "../lib/format";
-import { DownloadIcon, ExternalIcon, LinkIcon } from "./icons";
+import { DownloadIcon, ExternalIcon, LinkIcon, PlayIcon } from "./icons";
 import { t } from "../lib/i18n";
 
 const LABELS: Record<ExternalPlayer["id"], string> = {
@@ -16,10 +24,11 @@ const LABELS: Record<ExternalPlayer["id"], string> = {
  * dispositivo. Sono collegamenti e non pulsanti: un'app si apre solo da un
  * tocco vero, e un collegamento è il tocco che ogni browser accetta.
  */
-export function ExternalPlayers({ url, title }: { url: string; title: string }) {
+export function ExternalPlayers({ url, tabUrl, title }: { url: string; tabUrl?: string; title: string }) {
   const pushToast = useLibrary((s) => s.pushToast);
   const device = deviceKind();
   const apps = externalPlayers(url, title, device);
+  const tab = tabUrl && opensInBrowser(tabUrl, device) ? tabUrl : null;
 
   async function copy() {
     try {
@@ -33,8 +42,14 @@ export function ExternalPlayers({ url, title }: { url: string; title: string }) 
   return (
     <div className="flex flex-col items-center gap-3">
       <div className="flex flex-wrap justify-center gap-2">
+        {tab && (
+          <a href={tab} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm">
+            <PlayIcon size={16} />
+            {isSafari() ? t("ExternalPlayers.guarda_in_safari") : t("ExternalPlayers.guarda_nel_browser")}
+          </a>
+        )}
         {apps.map((app, i) => (
-          <a key={app.id} href={app.href} className={`btn btn-sm ${i === 0 ? "btn-primary" : "btn-secondary"}`}>
+          <a key={app.id} href={app.href} className={`btn btn-sm ${i === 0 && !tab ? "btn-primary" : "btn-secondary"}`}>
             <ExternalIcon size={16} />
             {LABELS[app.id]}
           </a>
@@ -44,7 +59,7 @@ export function ExternalPlayers({ url, title }: { url: string; title: string }) 
           <button
             type="button"
             onClick={() => downloadFile(new Blob([playlistText(url, title)], { type: "audio/x-mpegurl" }), playlistName(title))}
-            className={`btn btn-sm ${apps.length ? "btn-secondary" : "btn-primary"}`}
+            className={`btn btn-sm ${apps.length || tab ? "btn-secondary" : "btn-primary"}`}
           >
             <DownloadIcon size={16} />
             {t("ExternalPlayers.scarica_il_file")}
@@ -63,12 +78,18 @@ export function ExternalPlayers({ url, title }: { url: string; title: string }) 
 /** Il posto del video, quando il video parte altrove. */
 export function ExternalStage({
   url,
+  tabUrl,
   title,
   text,
   children,
 }: {
   /** Vuoto finché l'indirizzo si sta cercando: allora c'è solo la spiegazione. */
   url: string;
+  /**
+   * Lo stesso video per una scheda del browser. Solo quando dentro la pagina non
+   * può partire: se può, la scheda non aggiunge niente.
+   */
+  tabUrl?: string;
   title: string;
   /** Perché non è qui, o che cosa si sta aspettando. */
   text: string;
@@ -86,7 +107,7 @@ export function ExternalStage({
           {text}
         </p>
       </div>
-      {url && <ExternalPlayers url={url} title={title} />}
+      {url && <ExternalPlayers url={url} tabUrl={tabUrl} title={title} />}
       {children && <div className="flex flex-wrap justify-center gap-2">{children}</div>}
     </section>
   );

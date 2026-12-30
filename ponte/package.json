@@ -1,0 +1,12 @@
+{
+  "name": "cinemate-ponte",
+  "private": true,
+  "type": "module",
+  "cloudflare": {
+    "bindings": {
+      "SEGRETO": {
+        "description": "La parola segreta: si copia da CineMate, nel punto 1 di «Come si prepara»."
+      }
+    }
+  }
+}

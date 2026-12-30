@@ -147,14 +147,14 @@ const PAGE = "https://sito.tld/film/esempio?x=1&y=2";
   const t = readerTemplateFor("qualcosa.tuonome.workers.dev", "abc123");
   check(
     "indirizzo nudo → modello completo",
-    t === "https://qualcosa.tuonome.workers.dev/?k=abc123&u={url}",
+    t === "https://qualcosa.tuonome.workers.dev/?key=abc123&pass={url}",
     String(t),
   );
   // E il modello che ne esce deve funzionare davvero: è il vero controllo.
   const finale = readerAddress(t ?? "", "https://sito.tld/x");
   check(
     "il modello costruito è utilizzabile",
-    finale === `https://qualcosa.tuonome.workers.dev/?k=abc123&u=${encodeURIComponent("https://sito.tld/x")}`,
+    finale === `https://qualcosa.tuonome.workers.dev/?key=abc123&pass=${encodeURIComponent("https://sito.tld/x")}`,
     String(finale),
   );
 }
@@ -163,15 +163,15 @@ const PAGE = "https://sito.tld/film/esempio?x=1&y=2";
 {
   check(
     "barra finale tolta",
-    readerTemplateFor("https://x.workers.dev/", "k1") === "https://x.workers.dev/?k=k1&u={url}",
+    readerTemplateFor("https://x.workers.dev/", "k1") === "https://x.workers.dev/?key=k1&pass={url}",
   );
   check(
     "spazi attorno tolti",
-    readerTemplateFor("  x.workers.dev  ", "k1") === "https://x.workers.dev/?k=k1&u={url}",
+    readerTemplateFor("  x.workers.dev  ", "k1") === "https://x.workers.dev/?key=k1&pass={url}",
   );
   check(
     "un percorso proprio resta",
-    readerTemplateFor("https://x.dev/leggi", "k1") === "https://x.dev/leggi/?k=k1&u={url}",
+    readerTemplateFor("https://x.dev/leggi", "k1") === "https://x.dev/leggi/?key=k1&pass={url}",
     String(readerTemplateFor("https://x.dev/leggi", "k1")),
   );
 }
@@ -179,10 +179,19 @@ const PAGE = "https://sito.tld/film/esempio?x=1&y=2";
 // 16. Una parola segreta con caratteri da codificare non rompe l'indirizzo.
 {
   const t = readerTemplateFor("x.workers.dev", "a b&c=d");
-  check("segreto codificato", t === "https://x.workers.dev/?k=a%20b%26c%3Dd&u={url}", String(t));
+  check("segreto codificato", t === "https://x.workers.dev/?key=a%20b%26c%3Dd&pass={url}", String(t));
 }
 
-// 17. Quello che non è un indirizzo non diventa un modello.
+// 17. Un ponte preparato su un altro dispositivo ha già la sua parola.
+{
+  check(
+    "la parola già scritta resta, con il nome nuovo e con quello di prima",
+    readerTemplateFor("https://x.workers.dev/?key=sua&pass={url}", "nostra") === "https://x.workers.dev/?key=sua&pass={url}" &&
+      readerTemplateFor("https://x.workers.dev/?k=sua", "nostra") === "https://x.workers.dev/?key=sua&pass={url}",
+  );
+}
+
+// 18. Quello che non è un indirizzo non diventa un modello.
 {
   check("vuoto → niente", readerTemplateFor("", "k") === null);
   check("senza segreto → niente", readerTemplateFor("x.workers.dev", "") === null);

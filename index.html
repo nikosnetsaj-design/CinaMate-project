@@ -148,10 +148,73 @@
       (function () {
         var root = document.getElementById("root");
         var shown = false;
+        var asking = null;
 
+        // Qui si torna anche da `reload`: il segno si toglie dall'indirizzo, ma
+        // si ricorda, perché ricaricare due volte di fila non serve a niente.
+        var here = new URL(location.href);
+        var reloadedAt = Number(here.searchParams.get("r")) || 0;
+        if (reloadedAt) {
+          here.searchParams.delete("r");
+          history.replaceState(history.state, "", here);
+        }
+
+        function reload() {
+          // Query nuova a ogni tentativo: su iOS un reload normale può
+          // ripescare dalla cache proprio la copia che ha fallito.
+          var fresh = new URL(location.href);
+          fresh.searchParams.set("r", String(Date.now()));
+          location.replace(fresh);
+        }
+
+        /*
+         * Se il server ha una versione diversa da quella aperta qui. Dopo una
+         * pubblicazione i file della versione vecchia non ci sono più: una
+         * pagina rimasta aperta, o tenuta in cache, li chiede e non li trova.
+         */
+        function newer() {
+          var script = document.querySelector('script[type="module"][src*="/assets/"]');
+          if (!script || Date.now() - reloadedAt < 60000) return Promise.resolve(false);
+          if (asking) return asking;
+          var at = script.src.lastIndexOf("/assets/");
+          asking = fetch(script.src.slice(0, at) + "/?r=" + Date.now(), { cache: "no-store" })
+            .then(function (answer) {
+              return answer.ok ? answer.text() : "";
+            })
+            .then(function (html) {
+              return html !== "" && html.indexOf(script.src.slice(at)) < 0;
+            })
+            .catch(function () {
+              return false;
+            })
+            .then(function (yes) {
+              asking = null;
+              return yes;
+            });
+          return asking;
+        }
+
+        // Un pezzo che non arriva mentre l'app è viva: se il motivo è una
+        // versione nuova lo dice l'app, con il suo avviso. Chi sta scrivendo o
+        // guardando qualcosa non si vede ricaricare la pagina sotto le mani.
+        window.addEventListener("vite:preloadError", function () {
+          newer().then(function (yes) {
+            if (yes) window.dispatchEvent(new Event("cinemate:newer"));
+          });
+        });
+
+        /** L'app non c'è: prima si prova con la versione nuova, poi lo si dice. */
         function fail(detail) {
           if (shown || root.childElementCount > 0) return;
           shown = true;
+          newer().then(function (yes) {
+            if (yes) return reload();
+            shown = root.childElementCount === 0;
+            if (shown) explain(detail);
+          });
+        }
+
+        function explain(detail) {
           var shell = document.getElementById("cm-shell");
           if (shell) shell.remove();
           // Anche il benvenuto statico: non è interattivo, e coprirebbe il
@@ -164,19 +227,14 @@
             '<div style="max-width:26rem">' +
             '<h1 style="font-size:1.25rem;margin:0 0 .75rem">CineMate non è riuscito ad avviarsi</h1>' +
             '<p style="margin:0 0 1rem;color:#b9b2a6;line-height:1.5">Quasi sempre è una copia vecchia rimasta in memoria nel browser. ' +
-            'Ricarica; se non basta, svuota i dati del sito e riapri.</p>' +
+            'Ricarica; se non basta, chiudi CineMate e riaprila fra dieci minuti. ' +
+            'Non cancellare i dati del sito: lì dentro c\'è la tua libreria.</p>' +
             '<button id="cm-reload" style="background:#dc7a54;color:#1a0b05;border:0;border-radius:14px;' +
             'padding:.7rem 1.4rem;font-size:.95rem;font-weight:600">Ricarica</button>' +
             '<p style="margin:1.25rem 0 0;color:#a19a8f;font-size:.75rem;word-break:break-word">' +
             (detail || "") + "</p></div></div>";
           var button = document.getElementById("cm-reload");
-          if (button) {
-            button.onclick = function () {
-              // Query nuova a ogni tentativo: su iOS un reload normale può
-              // ripescare dalla cache proprio la copia che ha fallito.
-              location.replace(location.pathname + "?r=" + Date.now());
-            };
-          }
+          if (button) button.onclick = reload;
         }
 
         // `capture: true` non è un dettaglio: un file che non si carica emette

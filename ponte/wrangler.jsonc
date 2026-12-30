@@ -1,0 +1,13 @@
+// La configurazione che Cloudflare legge quando il ponte si installa con il
+// pulsante delle Impostazioni di CineMate.
+{
+  "name": "cinemate-ponte",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  // Nessun registro: gli indirizzi che passano di qui contengono utente e password.
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}

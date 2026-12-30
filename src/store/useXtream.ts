@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { isRecord, readJson, removeKey, writeJson } from "../lib/localStore";
-import type { XtreamAccount, XtreamProfile } from "../lib/xtream";
+import type { XtreamAccount, XtreamProfile, XtreamVia } from "../lib/xtream";
 
 const KEY = "cinemate:xtream:v1";
 
@@ -27,6 +27,7 @@ export interface XtreamPick {
 
 interface Stored {
   account: XtreamAccount | null;
+  /** Quello che il server dice dell'abbonamento. Un file non lo dice. */
   profile: XtreamProfile | null;
   /** «Riproduci» cerca anche qui. */
   searchOnPlay: boolean;
@@ -45,12 +46,16 @@ const EMPTY: Stored = {
   picks: {},
 };
 
-function isAccount(value: unknown): value is XtreamAccount {
-  return (
-    isRecord(value) &&
-    [value.id, value.server, value.username, value.password].every((v) => typeof v === "string" && v !== "") &&
-    typeof value.viaReader === "boolean"
-  );
+const VIAS: XtreamVia[] = ["diretto", "lettore", "ponte", "file"];
+
+function readAccount(value: unknown): XtreamAccount | null {
+  if (!isRecord(value)) return null;
+  const { id, server, username, password } = value;
+  const filled = (v: unknown): v is string => typeof v === "string" && v !== "";
+  if (!filled(id) || !filled(server) || !filled(username) || !filled(password)) return null;
+  // Prima del ponte e del file c'erano due strade sole, scritte come un sì o un no.
+  const via = VIAS.find((v) => v === value.via) ?? (value.viaReader === true ? "lettore" : "diretto");
+  return { id, server, username, password, via };
 }
 
 function isPick(value: unknown): value is XtreamPick {
@@ -61,15 +66,13 @@ function isPick(value: unknown): value is XtreamPick {
   );
 }
 
-function isStored(value: unknown): value is Stored {
-  return isRecord(value) && isAccount(value.account);
-}
-
 /** Ogni campo si controlla da solo: uno rovinato non deve scollegare l'account. */
 function load(): Stored {
-  const saved: Partial<Stored> = readJson<Stored>(KEY, isStored, EMPTY);
+  const saved = readJson<Partial<Stored>>(KEY, isRecord, {});
+  const account = readAccount(saved.account);
+  if (!account) return EMPTY;
   return {
-    account: saved.account ?? null,
+    account,
     profile: isRecord(saved.profile) && Array.isArray(saved.profile.formats) ? saved.profile : null,
     searchOnPlay: saved.searchOnPlay !== false,
     openOutside: saved.openOutside === true,
@@ -79,7 +82,7 @@ function load(): Stored {
 }
 
 interface XtreamState extends Stored {
-  connect: (account: XtreamAccount, profile: XtreamProfile) => void;
+  connect: (account: XtreamAccount, profile: XtreamProfile | null) => void;
   /** Cancella credenziali, preferiti e scelte. Gli elenchi li toglie `forgetCatalog`. */
   disconnect: () => void;
   setProfile: (profile: XtreamProfile) => void;
@@ -100,11 +103,17 @@ export const useXtream = create<XtreamState>((set, get) => {
     ...load(),
 
     connect: (account, profile) => {
-      const previous = get().account;
-      const same = previous?.server === account.server && previous.username === account.username;
+      const { account: previous, favourites, picks } = get();
       // Preferiti e scelte sono numeri di *quel* server: su un altro
       // indicherebbero canali e film diversi.
-      save({ account, profile, ...(same ? {} : { favourites: [], picks: {} }) });
+      if (!previous || hostOf(previous.server) !== hostOf(account.server) || previous.username !== account.username) {
+        save({ account, profile, favourites: [], picks: {} });
+        return;
+      }
+      // In un file le serie non hanno un numero loro, e prendono il nome.
+      const renamed = (previous.via === "file") !== (account.via === "file");
+      const kept = Object.entries(picks).filter(([, pick]) => !renamed || pick.kind === "film");
+      save({ account, profile, favourites, picks: Object.fromEntries(kept) });
     },
 
     disconnect: () => {
@@ -133,6 +142,15 @@ export const useXtream = create<XtreamState>((set, get) => {
     },
   };
 });
+
+/** Senza protocollo e porta: passando dal ponte possono cambiare, e il server è lo stesso. */
+function hostOf(server: string): string {
+  try {
+    return new URL(server).hostname;
+  } catch {
+    return server;
+  }
+}
 
 /** Se «Riproduci» può contare su Xtream. */
 export function searchesXtream(state: Pick<Stored, "account" | "searchOnPlay">): boolean {

@@ -26,7 +26,7 @@ import { recommendFromLibrary } from "../player/recommendFromLibrary";
 import { resolvePlayable, type Resolution } from "../player/resolveSource";
 import { outcomeMessage } from "../player/searchOnLinkHost";
 import { chosenPosition } from "../lib/linkHost";
-import { canPlayHere } from "../lib/xtream";
+import { addressHere, canPlayHere, pageCanUse } from "../lib/xtream";
 import { episodeLabel, followingEpisode, isEpisodic, isSeriesTitle, nextEpisode, type EpisodeRef } from "../lib/episodes";
 import { useSourceAddresses } from "../player/sourceAddresses";
 import { useLinkHosts } from "../store/useLinkHosts";
@@ -204,6 +204,9 @@ export function Player() {
   const answer = targetItem ? answers[targetItem.id] : undefined;
   const resolving = targetItem !== null && !answer;
   const resolvedUrl = answer && (answer.source?.url ?? null);
+  /** Lo stesso indirizzo come lo può usare questa pagina: a volte passa dal ponte. */
+  const reachableUrl =
+    resolvedUrl && account && answer.source?.via === "xtream" ? addressHere(account, resolvedUrl) : resolvedUrl;
   const siteOutcome = answer?.site ?? null;
 
   const forget = useCallback((itemId: string) => {
@@ -284,7 +287,7 @@ export function Player() {
     const next = answer?.xtream?.kind === "trovato" ? answer.xtream.next : null;
     return {
       ...baseContent,
-      manifestUrl: resolvedUrl ?? (waiting ? "" : baseContent.manifestUrl),
+      manifestUrl: reachableUrl ?? (waiting ? "" : baseContent.manifestUrl),
       format: answer?.source?.format,
       part,
       nextEpisode: next
@@ -298,7 +301,7 @@ export function Player() {
           }
         : undefined,
     };
-  }, [baseContent, answer, resolvedUrl, waiting, part]);
+  }, [baseContent, answer, reachableUrl, waiting, part]);
 
   // --- Offline playback -----------------------------------------------------
   // A completed download is played by handing hls.js a blob playlist built from
@@ -732,6 +735,7 @@ export function Player() {
       {elsewhere && (
         <ExternalStage
           url={xtreamUrl ?? ""}
+          tabUrl={xtreamUrl && account && !pageCanUse(account.server) ? xtreamUrl : undefined}
           title={label}
           text={waitingText ?? (playsHere ? t("Player.aprilo_nell_app") : t("Player.questo_server_non_ha"))}
         >

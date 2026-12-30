@@ -7,9 +7,11 @@ import { useSettingsSheet } from "../store/useSettingsSheet";
 import { useXtream } from "../store/useXtream";
 import {
   XtreamError,
+  addressHere,
   canPlayHere,
   channelUrl,
   fetchGuide,
+  pageCanUse,
   serverLabel,
   type XtreamAccount,
   type XtreamChannel,
@@ -98,6 +100,8 @@ export function Channels() {
 function Guide({ account, hideAdult }: { account: XtreamAccount; hideAdult: boolean }) {
   const favourites = useXtream((s) => s.favourites);
   const pushToast = useLibrary((s) => s.pushToast);
+  const openSettings = useSettingsSheet((s) => s.open);
+  const fromFile = account.via === "file";
   const [params, setParams] = useSearchParams();
   const [list, setList] = useState<ChannelList | null>(null);
   const [failure, setFailure] = useState<XtreamError | null>(null);
@@ -168,7 +172,22 @@ function Guide({ account, hideAdult }: { account: XtreamAccount; hideAdult: bool
 
   if (failure && !list) {
     const { title, hint } = xtreamFailureText(failure.failure, failure.expiresAt);
-    return <ErrorState title={title} description={hint} onRetry={() => setAttempt((n) => n + 1)} />;
+    if (failure.failure !== "elenco-mancante") {
+      return <ErrorState title={title} description={hint} onRetry={() => setAttempt((n) => n + 1)} />;
+    }
+    // Riprovare non lo fa tornare: va scelto di nuovo il file.
+    return (
+      <EmptyState
+        icon={<ChannelsIcon size={24} />}
+        title={title}
+        description={hint}
+        action={
+          <button type="button" onClick={() => openSettings("xtream")} className="btn btn-primary">
+            {t("Channels.apri_le_impostazioni")}
+          </button>
+        }
+      />
+    );
   }
   if (!list) {
     return (
@@ -185,7 +204,7 @@ function Guide({ account, hideAdult }: { account: XtreamAccount; hideAdult: bool
       <EmptyState
         icon={<ChannelsIcon size={24} />}
         title={t("Channels.questo_account_non_ha")}
-        description={t("Channels.il_server_ha_risposto")}
+        description={fromFile ? t("Channels.il_file_non_ha_canali") : t("Channels.il_server_ha_risposto")}
       />
     );
   }
@@ -226,18 +245,20 @@ function Guide({ account, hideAdult }: { account: XtreamAccount; hideAdult: bool
               ))}
             </select>
           )}
-          <button
-            type="button"
-            onClick={() => void refresh()}
-            disabled={refreshing}
-            aria-label={t("Channels.aggiorna_l_elenco")}
-            title={t("Channels.aggiorna_l_elenco")}
-            className="icon-btn ml-auto"
-          >
-            <span className={refreshing ? "animate-spin" : undefined}>
-              <RefreshIcon size={18} />
-            </span>
-          </button>
+          {!fromFile && (
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              disabled={refreshing}
+              aria-label={t("Channels.aggiorna_l_elenco")}
+              title={t("Channels.aggiorna_l_elenco")}
+              className="icon-btn ml-auto"
+            >
+              <span className={refreshing ? "animate-spin" : undefined}>
+                <RefreshIcon size={18} />
+              </span>
+            </button>
+          )}
         </div>
 
         <p role="status" className="text-xs text-text-muted">
@@ -427,7 +448,7 @@ function Stage({ account, channel, onClose }: { account: XtreamAccount; channel:
       posterUrl: channel.logo,
       backdropUrl: "",
       durationSec: 0,
-      manifestUrl: channelUrl(account, channel.id),
+      manifestUrl: addressHere(account, channelUrl(account, channel.id)),
       format: "hls",
       live: true,
       audioTracks: [],
@@ -443,6 +464,7 @@ function Stage({ account, channel, onClose }: { account: XtreamAccount; channel:
         <ExternalStage
           // Le altre app reggono meglio il flusso continuo, che parte prima.
           url={channelUrl(account, channel.id, gives("ts") ? "ts" : "m3u8")}
+          tabUrl={gives("m3u8") && !pageCanUse(account.server) ? channelUrl(account, channel.id) : undefined}
           title={channel.name}
           text={
             !secure
@@ -473,7 +495,7 @@ function Stage({ account, channel, onClose }: { account: XtreamAccount; channel:
           </Suspense>
         </div>
       )}
-      <NowAndNext key={channel.id} account={account} channel={channel} />
+      {account.via !== "file" && <NowAndNext key={channel.id} account={account} channel={channel} />}
     </section>
   );
 }

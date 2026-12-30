@@ -25,6 +25,11 @@ const TEXTS: Record<XtreamFailure, FailureText> = {
   "solo-http": { title: t("xtreamText.solo_http"), hint: t("xtreamText.solo_http_aiuto") },
   "non-leggibile": { title: t("xtreamText.non_leggibile"), hint: t("xtreamText.non_leggibile_aiuto") },
   "lettore-mancante": { title: t("xtreamText.lettore_mancante"), hint: t("xtreamText.lettore_mancante_aiuto") },
+  "ponte-muto": { title: t("xtreamText.ponte_muto"), hint: t("xtreamText.ponte_muto_aiuto") },
+  "ponte-chiuso": { title: t("xtreamText.ponte_chiuso"), hint: t("xtreamText.ponte_chiuso_aiuto") },
+  "elenco-mancante": { title: t("xtreamText.elenco_mancante"), hint: t("xtreamText.elenco_mancante_aiuto") },
+  "file-non-valido": { title: t("xtreamText.file_non_valido"), hint: t("xtreamText.file_non_valido_aiuto") },
+  "file-vuoto": { title: t("xtreamText.file_vuoto"), hint: t("xtreamText.file_vuoto_aiuto") },
   "troppo-tempo": { title: t("xtreamText.troppo_tempo"), hint: t("xtreamText.troppo_tempo_aiuto") },
   "non-raggiungibile": { title: t("xtreamText.non_raggiungibile"), hint: t("xtreamText.non_raggiungibile_aiuto") },
 };
