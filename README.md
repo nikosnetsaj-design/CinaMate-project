@@ -60,6 +60,11 @@ npm run contrast  # WCAG AA su ogni coppia testo/sfondo dei due temi
 npm run budget    # dopo la build: primo caricamento sotto i 200 KB gzip
 ```
 
+Un push su `Cinemate` pubblica su GitHub Pages. I file della versione sostituita
+restano online accanto ai nuovi, fino alla pubblicazione dopo
+(`scripts/keep-previous.mjs`): chi ha l'app aperta in quel momento continua a
+usarla, e passa alla nuova quando la ricarica.
+
 Il prodotto è descritto in `docs/PRODUCT.md` (funzioni, roadmap, regole,
 fuori perimetro); le proposte ancora da decidere, con costo e rischio, in
 `docs/IDEE.md`.

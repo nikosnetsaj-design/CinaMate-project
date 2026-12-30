@@ -7,7 +7,7 @@ on:
     # replace the live site; use workflow_dispatch to publish a branch on purpose.
     branches: [Cinemate]
   # Le PR verso Cinemate fanno gli stessi controlli e la stessa build, ma non
-  # pubblicano: gli ultimi due passi sono saltati (vedi gli `if` più sotto).
+  # pubblicano: gli ultimi passi sono saltati (vedi gli `if` più sotto).
   pull_request:
     branches: [Cinemate]
   workflow_dispatch:
@@ -53,6 +53,10 @@ jobs:
       # Pages has no server-side routing, so every unknown path must fall back
       # to the app shell or a refresh on /libreria would 404.
       - run: cp dist/index.html dist/404.html
+      # Chi ha l'app aperta mentre si pubblica usa ancora la versione di prima: i
+      # suoi file restano online accanto ai nuovi, fino alla pubblicazione dopo.
+      - if: github.event_name != 'pull_request'
+        run: node scripts/keep-previous.mjs https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
