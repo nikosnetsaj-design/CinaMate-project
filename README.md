@@ -73,6 +73,8 @@ verificata da una macchina invece che a occhio.
 ## Struttura
 
 ```
+ponte/          il programma da mettere su Cloudflare: legge le pagine che il
+                browser non può, e porta elenchi e video di un server Xtream http
 src/
   components/   componenti UI (poster, sheet, saghe, maratona, timeline, nav…)
   pages/        Home («Stasera»), Libreria, Cerca, Tu — le quattro della barra —
@@ -121,6 +123,7 @@ src/
                                     diagnosi: è il nome o è il server?
                   xtream.ts         il protocollo Xtream: accesso, elenchi, guida,
                                     indirizzi dei video
+                  xtreamFile.ts     gli stessi elenchi, letti da un file .m3u
                   xtreamCatalog.ts  gli elenchi tenuti sul dispositivo
                   xtreamMatch.ts    riconoscere un titolo della libreria nel nome
                                     che gli ha dato un fornitore
@@ -825,24 +828,34 @@ mano; la scelta resta per quel titolo. Lì si trovano anche le altre versioni
 ricerca, categorie, preferiti, e sotto quello aperto cosa c'è adesso e cosa viene
 dopo, se il server ha la guida.
 
-**Cosa un browser non può fare**, e la strada che resta:
+**Quando il server parla solo `http`.** È il caso più comune, ed è un muro:
+CineMate è una pagina `https`, e da lì un browser non chiama un server `http`, né
+per gli elenchi né per i video. Prima di arrendersi si prova se risponde in
+`https` da qualche altra parte; se no, il modulo propone due strade.
 
-| Il server | Elenchi | Video |
+| | Con il file dell'elenco | Con un [ponte tuo](docs/LETTORE-DI-PAGINE.md) |
 |---|---|---|
-| ha `https` e dà il permesso ai siti (CORS) | sì | qui |
-| ha `https`, ma non dà il permesso | con un [lettore di pagine](#il-lettore-di-pagine) | qui film e serie; i canali se il browser sa leggere una diretta da solo (Safari, Chrome recente), se no in un'altra app |
-| ha solo `http` | con un lettore di pagine | in un'altra app |
+| Cosa serve | niente | un account Cloudflare gratuito, una volta |
+| Come | «Scarica l'elenco» apre il link in una scheda a parte, dove il divieto non vale; il file scaricato si sceglie da CineMate | un piccolo programma parla `https` con CineMate e `http` con il server |
+| Elenchi | quelli del file: per averli nuovi se ne carica un altro. Niente guida | aggiornati da soli, con la guida |
+| Video | fuori da CineMate: in una scheda di Safari o del browser, in VLC, in Infuse | qui |
 
-«Un'altra app» vuol dire VLC o Infuse su iPhone e iPad, VLC o quella che vuoi su
-Android, Infuse su Mac, e su ogni computer un file `.m3u` che si apre con il tuo
-lettore. Il pulsante c'è sempre, anche quando il video parte qui: serve per un
-film muto (audio in AC-3 o DTS) o per chi preferisce così, e in quel caso si
-sceglie una volta per tutte nelle Impostazioni.
+Le stesse due strade valgono per un server in `https` che non dà il permesso ai
+siti (CORS). Lì film e serie partono qui anche con il file, e i canali se il
+browser sa leggere una diretta da solo (Safari, Chrome recente).
+
+**Fuori da CineMate** vuol dire: una scheda del browser per un film in `mp4`, e su
+iPhone, iPad e Safari anche per un canale; VLC o Infuse su iPhone e iPad, VLC o
+l'app che vuoi su Android, Infuse su Mac, e su ogni computer un file `.m3u` che si
+apre con il tuo lettore. Le app ci sono sempre, anche quando il video parte qui:
+servono per un film muto (audio in AC-3 o DTS) o per chi preferisce così, e in quel
+caso si sceglie una volta per tutte nelle Impostazioni.
 
 **Utente e password** stanno in `localStorage` su questo dispositivo. Non entrano
 nel backup, nel registro degli errori né in quello che condividi, e vanno solo al
-tuo server — o al tuo lettore di pagine, se scegli tu di farlo passare di lì.
-Scollegando si cancellano, insieme agli elenchi.
+tuo server — o al tuo ponte, se scegli tu di farli passare di lì. Il link per
+scaricare l'elenco e quelli dei video li contengono: è il protocollo che funziona
+così. Scollegando si cancellano, insieme agli elenchi.
 
 CineMate non fornisce canali né film e non suggerisce server.
 
@@ -961,9 +974,9 @@ strade che restano sono diverse.
 La terza colonna della tabella è l'unica cosa che, da dentro un browser, quel
 muro lo scavalca — e proprio perché *non* è un browser. Un **lettore di pagine**
 è un servizio tuo che scarica una pagina al posto del browser e te la ripassa
-con l'header che serve: venti righe di Cloudflare Worker, un `cors-anywhere` su
-un Raspberry in casa, o una rotta del reverse proxy che hai già davanti al tuo
-server. L'indirizzo si scrive in **Impostazioni → Indirizzi delle tue sorgenti →
+con l'header che serve: il programma di `ponte/` nel tuo account Cloudflare, un
+`cors-anywhere` su un Raspberry in casa, o una rotta del reverse proxy che hai già
+davanti al tuo server. L'indirizzo si scrive in **Impostazioni → Indirizzi delle tue sorgenti →
 Lettore di pagine**, in una delle tre forme che i lettori del mondo usano:
 
 | Come lo scrivi | Cosa fa |
@@ -977,10 +990,10 @@ lettore**: il tuo server manda già CORS e non ha nessun bisogno di un
 intermediario, e un salto di rete in più su una richiesta che sarebbe riuscita è
 solo tempo perso. Il lettore è il ripiego, non la strada maestra.
 
-Se non ne hai uno, la ricetta completa — un Cloudflare Worker, piano gratuito,
-dieci minuti — sta in **[docs/LETTORE-DI-PAGINE.md](docs/LETTORE-DI-PAGINE.md)**,
-e la stessa è dentro l'app sotto la casella, perché il momento in cui serve è
-quello in cui hai la casella vuota davanti e non vuoi aprire GitHub dal telefono.
+Se non ne hai uno, la ricetta è dentro l'app sotto la casella: si copia una
+parola, si apre la pagina di Cloudflare e si riporta indietro l'indirizzo. La
+spiegazione per esteso, con quello che c'è da sapere prima, sta in
+**[docs/LETTORE-DI-PAGINE.md](docs/LETTORE-DI-PAGINE.md)**.
 
 **«Non ci si può fingere un browser normale, così il sito ci lascia entrare?»**
 È la domanda che si fanno tutti, e la risposta dice qualcosa di preciso su dove
@@ -991,8 +1004,8 @@ usando**. Il sito risponde, spesso perfettamente; è il browser che, arrivata la
 risposta, si rifiuta di consegnarla al codice della pagina. Non c'è un
 buttafuori da ingannare: è una serratura sul lato interno della nostra porta.
 Dove invece quell'idea funziona è *dentro il lettore*, che browser non è: lì lo
-`User-Agent` si scrive, e cambia davvero cosa il sito serve. Il Worker della
-guida lo fa.
+`User-Agent` si scrive, e cambia davvero cosa il sito serve. Il programma di
+`ponte/` passa quello di chi sta guardando.
 
 Quattro cose vanno dette prima di scriverne uno:
 
@@ -1005,10 +1018,11 @@ Quattro cose vanno dette prima di scriverne uno:
 - **Con Xtream vede anche utente e password**, perché in quel protocollo stanno
   dentro l'indirizzo. Per questo non parte mai da solo: lo chiede il modulo, dopo
   averlo detto.
-- **Non riproduce.** Il lettore serve a *leggere pagine*, non a far passare il
-  video: il flusso lo chiede `hls.js` direttamente all'host, e se quell'host non
-  manda CORS il film non parte comunque. È l'ultima riga della tabella, ed è
-  perché dice ⛔️ anche nella terza colonna.
+- **Qui non riproduce.** Il lettore serve a *leggere pagine*, non a far passare
+  il video di un sito: il flusso lo chiede `hls.js` direttamente all'host, e se
+  quell'host non manda CORS il film non parte comunque. È l'ultima riga della
+  tabella, ed è perché dice ⛔️ anche nella terza colonna. Con Xtream è diverso: lì
+  il programma di `ponte/` porta anche i video.
 
 #### Cosa richiederebbe una WebView nativa
 

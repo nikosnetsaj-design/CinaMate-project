@@ -158,7 +158,7 @@ titolo sotto licenza continua a portare al servizio che ce l'ha.
 | **Più siti insieme** | Tre mirror lenti sono tre timeout sommati | Ricerca in parallelo, e fra le risposte vince la migliore invece della prima: si legge il master di ognuna e la risoluzione pesa più della latenza |
 | **Web Viewer con ad-block** | Quei siti sono inguardabili | `<iframe sandbox>` a permessi zero: niente script, quindi niente overlay, pop-under o redirect al terzo clic. `allow-popups`, `allow-top-navigation` e `allow-modals` non si concedono a nessun livello |
 | **«Pagina letta»** | Metà di quei siti rifiuta di stare in un riquadro (`X-Frame-Options`), e il Web Viewer restava un rettangolo bianco senza rimedio | La pagina non viene incorniciata ma **ridisegnata qui**, dentro un documento nostro con un `<base>` che punta al sito: un divieto di incorniciare non è un divieto di leggere. Permessi azzerati per forza — in un `srcdoc` `allow-same-origin` sarebbe la *nostra* origine — e i collegamenti della pagina che somigliano al titolo cercato diventano pulsanti del viewer |
-| **Lettore di pagine** | Leggere il sorgente di un sito che non manda CORS è impossibile da un browser, e da lì dipendevano sia l'estrazione sia «Pagina letta» | L'indirizzo di un servizio tuo che scarica la pagina al posto del browser (venti righe di Worker, o un `cors-anywhere` in casa). Ogni lettura prova prima da sola e poi attraverso di lui. Nessuno è precaricato, e l'interfaccia dice che il lettore vede gli indirizzi che gli passi. Non fa passare il *video*: quello resta un muro dell'host |
+| **Lettore di pagine** | Leggere il sorgente di un sito che non manda CORS è impossibile da un browser, e da lì dipendevano sia l'estrazione sia «Pagina letta» | L'indirizzo di un servizio tuo che scarica la pagina al posto del browser (il programma di `ponte/` su Cloudflare, o un `cors-anywhere` in casa). Ogni lettura prova prima da sola e poi attraverso di lui. Nessuno è precaricato, e l'interfaccia dice che il lettore vede gli indirizzi che gli passi. Non fa passare il *video* di un sito: quello resta un muro dell'host. Con Xtream sì (§3.6-bis) |
 | **Redirect tracking** | Il sito trasloca e l'indirizzo salvato è morto | Il redirect viene seguito e il nuovo dominio **proposto**, mai applicato da solo. Quando è sparito del tutto, lo stesso nome si cerca sotto altre estensioni: prima al DNS, poi si bussa solo a chi risolve |
 | **DNS: diagnosi, non solo scheda** | Un host muto può essere spento *o* avere un nome che non si traduce, e sono due rimedi diversi | Cloudflare e Google servono il resolver in JSON con CORS aperto, quindi l'app li interroga davvero: «il nome non esiste», «esiste ma il server tace», «risponde ma non si lascia leggere». Più la scheda su DoH/DoT e i resolver pubblici |
 
@@ -319,6 +319,7 @@ ma in un'altra app, che della libreria non sa niente. Qui si scrive una volta in
 | **La puntata giusta** | Una serie sono centinaia di file | Parte quella scelta nella scheda, o la prossima del registro. Alla fine parte la successiva, se il server ce l'ha; ogni puntata riprende dal suo minuto e si segna vista da sola |
 | **Quando non c'è, si dice** | «Non trovato» e basta è un vicolo cieco | Quello che somiglia si propone, si può cercare a mano con le parole del fornitore, e la scelta si ricorda per quel titolo |
 | **Canali in diretta** | Migliaia di canali in un elenco solo | Una pagina con ricerca, categorie e preferiti; sotto il canale aperto, cosa c'è adesso e cosa viene dopo. Un canale spento lo dice, invece di restare nero |
+| **Il server che parla solo `http`** | È il caso più comune, e da una pagina `https` il browser non lo lascia chiamare | Si cerca prima un suo indirizzo `https`. Se non c'è, due strade: il file dell'elenco, scaricato in una scheda a parte, con i video che si aprono in Safari, nel browser o in VLC; oppure un ponte su Cloudflare che si installa con un pulsante, e allora parte tutto qui |
 | **Apri in un'altra app** | Il browser non riproduce tutto: server senza `https`, audio in AC-3 o DTS, canali che escono solo in `ts` | VLC e Infuse su iPhone e iPad, VLC o l'app che vuoi su Android, Infuse su Mac; su computer e Android anche un file `.m3u`, e ovunque l'indirizzo da copiare. Si può scegliere una volta per tutte |
 
 **Quattro vincoli.**
@@ -333,9 +334,11 @@ ma in un'altra app, che della libreria non sa niente. Qui si scrive una volta in
    In un indirizzo Xtream le credenziali ci sono sempre, quindi gli indirizzi non
    si salvano: di una versione scelta a mano si ricorda il numero.
 4. *Il limite si dichiara.* CineMate è una pagina `https`, e un browser da lì non
-   carica video `http`, né elenchi di un server che non dà il permesso (CORS). Gli
-   elenchi li può leggere un lettore di pagine tuo (§3.3.1), avvertendo che
-   vedrà le credenziali; i video in quel caso si aprono in un'altra app.
+   carica video `http`, né elenchi di un server che non dà il permesso (CORS).
+   Nessuna modifica all'app lo toglie. Le strade che restano si mostrano insieme,
+   con quello che costano: il file porta i video fuori da qui, il ponte vede le
+   credenziali e dipende dalle regole di Cloudflare, che sui video non sono
+   chiare. Il ponte è di chi guarda, nel suo account: l'app non ne offre uno suo.
 
 **Perché dopo i tuoi indirizzi e prima di quelli costruiti.** Un indirizzo
 scritto per quel titolo è una scelta, e vince. Quelli costruiti dal nome (§3.6)
@@ -628,6 +631,7 @@ src/
                   share · stats · achievements · notify · errorLog · selfTest ·
                   xtream · externalPlayer
   player/         modulo autonomo: hooks · services · components · styles
+ponte/            il programma per Cloudflare: lettore di pagine e ponte Xtream
 docs/             questa specifica
 ```
 
@@ -674,8 +678,9 @@ docs/             questa specifica
   cercare: o tutto o niente, e tutto sono decine di migliaia di voci. Si scaricano
   uno alla volta e stanno su IndexedDB per una settimana. Passato un giorno, i
   canali si aggiornano quando apri la pagina, e film e serie quando ne cerchi uno
-  che nella copia non c'è. Il codice che parla con il server arriva solo al primo
-  uso: chi non ha un account non lo scarica.
+  che nella copia non c'è. Quelli letti da un file restano finché non se ne carica
+  un altro. Il codice che parla con il server arriva solo al primo uso: chi non ha
+  un account non lo scarica.
 - **Due passate di sincronizzazione**, entrambe in background e una alla volta:
   la prima collega i titoli a TMDB, la seconda chiede a quale collezione
   appartiene ogni film e scarica la collezione una volta sola. Un film che
