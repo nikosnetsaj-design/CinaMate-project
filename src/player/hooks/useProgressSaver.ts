@@ -18,28 +18,35 @@ const INTERVAL_MS = 5000;
  * This saves on a real clock, and flushes on every event that means the value
  * is about to stop being reachable: pause, tab hidden, page unload, unmount.
  */
-export function useProgressSaver(contentId: string, getState: () => { time: number; duration: number }, isPlaying: boolean) {
+export function useProgressSaver(
+  content: { id: string; part?: string; live?: boolean },
+  getState: () => { time: number; duration: number },
+  isPlaying: boolean,
+) {
   const getStateRef = useRef(getState);
   getStateRef.current = getState;
-  const contentIdRef = useRef(contentId);
-  contentIdRef.current = contentId;
+  const contentRef = useRef(content);
+  contentRef.current = content;
   const lastSavedRef = useRef(-1);
 
   const flush = useCallback(() => {
+    const { id, part, live } = contentRef.current;
+    // Una diretta non ha un punto a cui tornare.
+    if (live) return;
     const { time, duration } = getStateRef.current();
     // A playhead at zero is what a freshly attached element reports before the
     // first frame; writing it would erase a real resume point on every switch.
     if (!Number.isFinite(time) || time < 1) return;
     if (Math.abs(time - lastSavedRef.current) < 1) return;
     lastSavedRef.current = time;
-    saveProgress(contentIdRef.current, time, Number.isFinite(duration) ? duration : undefined);
+    saveProgress(id, time, Number.isFinite(duration) ? duration : undefined, part);
   }, []);
 
   // Switching title resets the guard: the next save belongs to a different
   // recording and must not be skipped for being close to the previous one.
   useEffect(() => {
     lastSavedRef.current = -1;
-  }, [contentId]);
+  }, [content.id, content.part]);
 
   useEffect(() => {
     if (!isPlaying) {

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useLibrary } from "../store/useLibrary";
 import { useSagas } from "../store/useSagas";
 import { usePlayerSources } from "../store/usePlayerSources";
 import { usePlayerPrefs } from "../store/usePlayerPrefs";
+import { searchesXtream, useXtream } from "../store/useXtream";
+import { parentalRules, useParental } from "../store/useParental";
 import { EmptyState } from "../components/EmptyState";
+import { ExternalStage } from "../components/ExternalPlayers";
 import { ErrorIcon } from "../components/icons";
 import { useSettingsSheet } from "../store/useSettingsSheet";
 import VideoPlayer from "../player/components/VideoPlayer";
@@ -20,21 +23,22 @@ import { getOfflineSourceUrl } from "../player/services/downloadService";
 import { WebSocketTransport } from "../player/services/watchPartyTransport";
 import { buildPlayerCatalog, originOf, streamUrlOf } from "../player/fromLibrary";
 import { recommendFromLibrary } from "../player/recommendFromLibrary";
-import { resolvePlayable } from "../player/resolveSource";
-import type { SearchOutcome } from "../player/searchOnLinkHost";
+import { resolvePlayable, type Resolution } from "../player/resolveSource";
 import { outcomeMessage } from "../player/searchOnLinkHost";
-import { defaultPosition } from "../lib/linkHost";
-import { isEpisodic, nextEpisode } from "../lib/episodes";
+import { chosenPosition } from "../lib/linkHost";
+import { canPlayHere } from "../lib/xtream";
+import { episodeLabel, followingEpisode, isEpisodic, isSeriesTitle, nextEpisode, type EpisodeRef } from "../lib/episodes";
 import { useSourceAddresses } from "../player/sourceAddresses";
 import { useLinkHosts } from "../store/useLinkHosts";
 import { useWebViewer } from "../store/useWebViewer";
 import { LinkHostPanel } from "../player/components/LinkHostPanel";
+import { XtreamPanel } from "../player/components/XtreamPanel";
 import { SourcePanel } from "../player/SourcePanel";
 import { EMPTY_SOURCE } from "../store/usePlayerSources";
 import type { MediaContent, Reaction } from "../player/types";
 import type { PlaylistEntry } from "../player/components/EpisodesPanel";
 import type { SeriesEpisode, SeriesEpisodesProps } from "../player/components/SeriesEpisodes";
-import { getSeason, stillUrl } from "../lib/tmdb";
+import { getSeason, getTitleExtras, stillUrl } from "../lib/tmdb";
 import { useSettings } from "../store/useSettings";
 import "../player/styles/player.css";
 import { useVisibleItems } from "../lib/useVisibleItems";
@@ -65,15 +69,43 @@ const TEST_STREAM: MediaContent = {
   skipMarkers: [],
 };
 
-type Panel = "sources" | "sites" | "downloads" | "party" | "hosts" | null;
+type Panel = "sources" | "sites" | "xtream" | "downloads" | "party" | "hosts" | null;
 
 const TABS: { id: Exclude<Panel, null>; label: string }[] = [
   { id: "sources", label: t("Player.sorgenti") },
   { id: "sites", label: t("Player.siti") },
+  { id: "xtream", label: "Xtream" },
   { id: "downloads", label: "Download" },
   { id: "party", label: "Watch Party" },
   { id: "hosts", label: "Host" },
 ];
+
+/**
+ * Dove si è trovato un titolo, e per quale puntata lo si era chiesto.
+ *
+ * La puntata si tiene con la risposta perché il registro va avanti appena una è
+ * quasi finita, mentre quella in scena è ancora la stessa.
+ */
+type Answer = Resolution & { position: EpisodeRef };
+
+/** L'id della puntata successiva: è lo stesso titolo, quindi non gli basta il suo. */
+const NEXT_EPISODE = "#successiva";
+
+/** Oltre questo, chi aspetta merita di sapere perché. */
+const LONG_WAIT_MS = 3000;
+
+function useLongWait(waiting: boolean): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setLong(true), LONG_WAIT_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setLong(false);
+    };
+  }, [waiting]);
+  return waiting && long;
+}
 
 /**
  * Watch Party needs an id stable across reloads (so a refresh isn't a new
@@ -124,6 +156,9 @@ export function Player() {
   // when the addresses came up empty — see resolveSource.ts.
   const linkHosts = useLinkHosts((s) => s.hosts);
   const openViewer = useWebViewer((s) => s.open);
+  // The Xtream account, when «Riproduci» may use it. Its list answers for every
+  // title on the shelf, so with one connected they all enter the catalogue.
+  const account = useXtream((s) => (searchesXtream(s) ? s.account : null));
 
   const catalog = useMemo(
     () =>
@@ -132,8 +167,9 @@ export function Player() {
         lookup,
         { sagas, orders, preferredOrder: sagaPrefs.order },
         addresses,
+        account !== null,
       ),
-    [items, lookup, sagas, orders, sagaPrefs.order, addresses],
+    [items, lookup, sagas, orders, sagaPrefs.order, addresses, account],
   );
   const playable = useMemo(() => (catalog.length ? catalog : [TEST_STREAM]), [catalog]);
   const playableIds = useMemo(() => new Set(catalog.map((c) => c.id)), [catalog]);
@@ -141,9 +177,6 @@ export function Player() {
   // Opened from a "Guarda" button: start on that title instead of the first.
   const requestedId = searchParams.get("titolo");
   const [selectedId, setSelectedId] = useState<string | null>(requestedId);
-  useEffect(() => {
-    if (requestedId) setSelectedId(requestedId);
-  }, [requestedId]);
 
   // Aperto da un momento condiviso (?t=): quel secondo vince sul segnalibro.
   // Vale solo per il titolo che il link nominava — passare al successivo deve
@@ -154,56 +187,118 @@ export function Player() {
       ? requestedStartSec
       : null;
 
-  const baseContent = playable.find((c) => c.id === selectedId) ?? playable[0];
+  // Senza un titolo scelto parte il primo che ha un indirizzo. Cercarne uno a
+  // caso su Xtream no: vorrebbe dire scaricare un elenco per un film non chiesto.
+  const baseContent =
+    playable.find((c) => c.id === selectedId) ?? playable.find((c) => c.manifestUrl) ?? TEST_STREAM;
 
   // --- Finding a working address -------------------------------------------
   // The catalogue entry carries the *first* candidate. When that came from a
   // pattern it is a guess, so before playing we walk the candidates until one
   // answers — this is what lets you write an address once and have every title
   // resolve, and what makes the second and third slots act as fallbacks.
-  const [resolved, setResolved] = useState<Record<string, string | null>>({});
-  const [siteOutcome, setSiteOutcome] = useState<SearchOutcome | null>(null);
-  const [resolving, setResolving] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  /** Il titolo per cui il pannello Xtream ha chiesto un elenco riscaricato. */
+  const [refreshing, setRefreshing] = useState<string | null>(null);
   const targetItem = items.find((i) => i.id === baseContent.id) ?? null;
+  const answer = targetItem ? answers[targetItem.id] : undefined;
+  const resolving = targetItem !== null && !answer;
+  const resolvedUrl = answer && (answer.source?.url ?? null);
+  const siteOutcome = answer?.site ?? null;
+
+  const forget = useCallback((itemId: string) => {
+    setAnswers((all) => {
+      if (!all[itemId]) return all;
+      const rest = { ...all };
+      delete rest[itemId];
+      return rest;
+    });
+  }, []);
+
+  // Premere di nuovo «Guarda» è una domanda nuova anche sullo stesso titolo:
+  // può essere per un'altra puntata.
+  const { key: visit } = useLocation();
+  useEffect(() => {
+    if (!requestedId) return;
+    setSelectedId(requestedId);
+    forget(requestedId);
+  }, [requestedId, visit, forget]);
 
   // What was already searched for is remembered, so switching between titles
   // doesn't re-probe the whole list every time. Adding an address invalidates
   // all of it: the answer "nothing responds" was true of the old list only.
-  // The Link Hosts do the same, for the same reason.
-  useEffect(() => setResolved({}), [addresses, linkHosts]);
+  // The Link Hosts and the Xtream account do the same, for the same reason.
+  const hideAdult = parentalRules(useParental()).enabled;
+  useEffect(
+    () => setAnswers((all) => (Object.keys(all).length ? {} : all)),
+    [addresses, linkHosts, account, hideAdult],
+  );
+
+  // La puntata scritta nei pannelli, quando c'è, invece della prossima da vedere.
+  const wanted = useMemo(
+    () => (targetItem ? chosenPosition(targetItem, sources[targetItem.id]) : null),
+    [targetItem, sources],
+  );
+  const pick = useXtream((s) => (targetItem ? s.picks[targetItem.id] : undefined));
+  const tmdbApiKey = useSettings((st) => st.tmdbApiKey);
 
   useEffect(() => {
-    if (!targetItem) return;
-    if (resolved[targetItem.id] !== undefined) return;
+    if (!targetItem || !wanted || answer) return;
+    const { id, tmdbId } = targetItem;
+    const mediaType = isSeriesTitle(targetItem) ? "tv" : "movie";
     const controller = new AbortController();
-    setResolving(true);
-    setSiteOutcome(null);
     resolvePlayable(targetItem, lookup, addresses, {
       signal: controller.signal,
       linkHosts,
-      // Quale episodio chiedere ai siti: quello scritto nel pannello Siti,
-      // quando c'è, invece di S01E{visti+1}.
-      position: {
-        season: lookup(targetItem.id).searchSeason,
-        episode: lookup(targetItem.id).searchEpisode,
-      },
+      position: wanted,
+      xtream: account
+        ? {
+            account,
+            pick,
+            hideAdult,
+            fresh: refreshing === id,
+            originalTitle:
+              tmdbId && tmdbApiKey
+                ? async () => (await getTitleExtras(tmdbId, mediaType, tmdbApiKey)).originalTitle
+                : undefined,
+          }
+        : undefined,
     })
-      .then((res) => {
+      .catch((): Resolution => ({ source: null }))
+      .then((found) => {
         if (controller.signal.aborted) return;
-        setResolved((r) => ({ ...r, [targetItem.id]: res.source?.url ?? null }));
-        setSiteOutcome(res.site ?? null);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setResolving(false);
+        setAnswers((all) => ({ ...all, [id]: { ...found, position: wanted } }));
+        setRefreshing(null);
       });
     return () => controller.abort();
-  }, [targetItem, lookup, addresses, linkHosts, resolved]);
+  }, [targetItem, wanted, answer, lookup, addresses, linkHosts, account, pick, hideAdult, refreshing, tmdbApiKey]);
 
-  const resolvedUrl = targetItem ? resolved[targetItem.id] : undefined;
-  const networkContent = useMemo(
-    () => (resolvedUrl ? { ...baseContent, manifestUrl: resolvedUrl } : baseContent),
-    [baseContent, resolvedUrl],
-  );
+  /** La puntata in scena, o quella che si sta cercando. Un film non ne ha. */
+  const position = targetItem && isSeriesTitle(targetItem) ? (answer?.position ?? wanted) : null;
+  const part = position ? episodeLabel(position) : undefined;
+  // Con Xtream l'indirizzo del catalogo è solo un'ipotesi, e viene dopo: farlo
+  // partire intanto vorrebbe dire cambiare video sotto gli occhi di chi guarda.
+  const waiting = resolving && account !== null && !streamUrlOf(targetItem, lookup);
+
+  const networkContent = useMemo<MediaContent>(() => {
+    const next = answer?.xtream?.kind === "trovato" ? answer.xtream.next : null;
+    return {
+      ...baseContent,
+      manifestUrl: resolvedUrl ?? (waiting ? "" : baseContent.manifestUrl),
+      format: answer?.source?.format,
+      part,
+      nextEpisode: next
+        ? {
+            id: `${baseContent.id}${NEXT_EPISODE}`,
+            seasonNumber: next.season,
+            episodeNumber: next.episode,
+            title: `${baseContent.title} · ${episodeLabel(next)}`,
+            durationSec: baseContent.durationSec,
+            posterUrl: baseContent.posterUrl,
+          }
+        : undefined,
+    };
+  }, [baseContent, answer, resolvedUrl, waiting, part]);
 
   // --- Offline playback -----------------------------------------------------
   // A completed download is played by handing hls.js a blob playlist built from
@@ -234,16 +329,36 @@ export function Player() {
 
   const isOffline = offline?.contentId === networkContent.id;
   const content = useMemo(
-    () => (isOffline && offline ? { ...networkContent, manifestUrl: offline.url } : networkContent),
+    () => (isOffline && offline ? { ...networkContent, manifestUrl: offline.url, format: undefined } : networkContent),
     [isOffline, offline, networkContent],
   );
 
+  /** La stagione aperta nel pannello Episodi, quando non è quella in scena. */
+  const [panelSeason, setPanelSeason] = useState<number | null>(null);
+
+  // Una puntata si sceglie scrivendola nelle sorgenti del titolo e buttando via
+  // l'indirizzo già trovato, che era di un'altra.
+  const playEpisode = useCallback(
+    (itemId: string, { season, episode }: EpisodeRef) => {
+      patchSource(itemId, { searchSeason: season, searchEpisode: episode });
+      setPanelSeason(null);
+      forget(itemId);
+    },
+    [patchSource, forget],
+  );
+
+  const upNext = networkContent.nextEpisode;
   const selectContent = useCallback(
     (id: string | null) => {
       clearOffline();
+      if (upNext && id === upNext.id) {
+        playEpisode(networkContent.id, { season: upNext.seasonNumber, episode: upNext.episodeNumber });
+        return;
+      }
+      setPanelSeason(null);
       setSelectedId(id);
     },
-    [clearOffline],
+    [clearOffline, upNext, playEpisode, networkContent.id],
   );
 
   // --- Panels, party, hosts -------------------------------------------------
@@ -352,9 +467,9 @@ export function Player() {
   //
   // For a series the event is narrower: one episode ended, not the show. It
   // used to mark the whole series «Visto» at the end of its first episode.
-  // Now the episode that was playing — the one chosen in the Episodes panel,
-  // or else the next in the registry — goes into the registry, and a chosen
-  // episode moves on to the following one so the next play continues.
+  // Now the episode that was playing goes into the registry, and a chosen one
+  // moves on to the following one so the next play continues from there — even
+  // when earlier seasons were never ticked off.
   const setStatus = useLibrary((s) => s.setStatus);
   const markEpisodeWatched = useLibrary((s) => s.markEpisodeWatched);
   const markWatchedInLibrary = useCallback(
@@ -363,19 +478,18 @@ export function Player() {
       if (!item) return;
       if (isEpisodic(item)) {
         const source = lookup(contentId);
-        const fallback = defaultPosition(item);
-        const played = { season: source.searchSeason ?? fallback.season, episode: source.searchEpisode ?? fallback.episode };
+        const played = answers[contentId]?.position ?? chosenPosition(item, source);
         markEpisodeWatched(contentId, played);
         if (source.searchSeason !== undefined || source.searchEpisode !== undefined) {
           const updated = useLibrary.getState().items.find((i) => i.id === contentId);
-          const next = updated ? nextEpisode(updated) : null;
+          const next = updated ? (followingEpisode(updated, played) ?? nextEpisode(updated)) : null;
           patchSource(contentId, next ? { searchSeason: next.season, searchEpisode: next.episode } : { searchSeason: undefined, searchEpisode: undefined });
         }
         return;
       }
       if (item.status !== "Visto") setStatus(contentId, "Visto");
     },
-    [setStatus, markEpisodeWatched, lookup, patchSource],
+    [setStatus, markEpisodeWatched, lookup, patchSource, answers],
   );
 
   const hasOwnSources = catalog.length > 0;
@@ -390,12 +504,7 @@ export function Player() {
   // "S1:E4 «Titolo»" per una serie, il solo titolo per un film. L'etichetta è
   // costruita qui e non nel player perché è la libreria a sapere a che punto
   // della serie sei — il player conosce solo il file che sta riproducendo.
-  const label = useMemo(() => {
-    if (!selectedItem) return content.title;
-    if (selectedItem.kind === "film" || selectedItem.kind === "doc") return selectedItem.title;
-    const position = resumeLabel(selectedItem).replace(" · ", ":");
-    return `${position} «${selectedItem.title}»`;
-  }, [selectedItem, content.title]);
+  const label = part ? `${part.replace(" · ", ":")} «${content.title}»` : content.title;
 
   const react = useCallback(
     (reaction: Reaction) => {
@@ -413,20 +522,15 @@ export function Player() {
    *
    * Arrivano da TMDB come nella scheda del titolo, e per la stessa ragione:
    * mentre guardi la quinta puntata la domanda è «come si chiama la sesta e
-   * quanto dura», non «cos'altro ho sullo scaffale». Toccare una riga scrive
-   * stagione ed episodio nelle sorgenti del titolo — la stessa strada che usa
-   * l'elenco nella scheda — e butta via l'indirizzo già risolto, perché quello
-   * puntava alla puntata di prima.
+   * quanto dura», non «cos'altro ho sullo scaffale».
    */
-  const tmdbApiKey = useSettings((st) => st.tmdbApiKey);
   const seriesId = selectedItem?.tmdbMediaType === "tv" ? selectedItem.tmdbId : null;
   const seasonList = useMemo(
     () => Array.from({ length: Math.max(1, selectedItem?.seasons || 1) }, (_, i) => i + 1),
     [selectedItem?.seasons],
   );
-  const chosen = selectedItem ? lookup(selectedItem.id) : EMPTY_SOURCE;
-  const [panelSeason, setPanelSeason] = useState<number | null>(null);
-  const season = panelSeason ?? chosen.searchSeason ?? (selectedItem ? defaultPosition(selectedItem).season : 1);
+  const season = panelSeason ?? position?.season ?? 1;
+  const currentEpisode = position?.season === season ? position.episode : null;
   const [seasonEpisodes, setSeasonEpisodes] = useState<SeriesEpisode[] | null>(null);
 
   useEffect(() => {
@@ -461,19 +565,10 @@ export function Player() {
       season,
       onSeason: setPanelSeason,
       episodes: seasonEpisodes,
-      current: chosen.searchEpisode ?? null,
-      onPlay: (episode) => {
-        patchSource(selectedItem.id, { searchSeason: season, searchEpisode: episode.number });
-        // L'indirizzo trovato valeva per la puntata precedente: si rimette in
-        // gioco, così il risolutore riparte e cerca quella nuova.
-        setResolved((r) => {
-          const next = { ...r };
-          delete next[selectedItem.id];
-          return next;
-        });
-      },
+      current: currentEpisode,
+      onPlay: (episode) => playEpisode(selectedItem.id, { season, episode: episode.number }),
     };
-  }, [seriesId, selectedItem, seasonList, season, seasonEpisodes, chosen.searchEpisode, patchSource]);
+  }, [seriesId, selectedItem, seasonList, season, seasonEpisodes, currentEpisode, playEpisode]);
 
   // Cosa altro si può riprodurre, per il pannello "Episodi" dentro la scena.
   const playlist = useMemo<PlaylistEntry[]>(
@@ -502,6 +597,47 @@ export function Player() {
     [selectedItem],
   );
 
+  // --- Quando il video parte altrove, o non c'è ------------------------------
+
+  const longWait = useLongWait(waiting);
+  const waitingText = waiting
+    ? [
+        t("Player.cerco_su_xtream", { v0: part ? `${content.title} ${part}` : content.title }),
+        ...(longWait ? [t("Player.la_prima_volta_scarico")] : []),
+      ].join("\n")
+    : null;
+
+  const openOutside = useXtream((s) => s.openOutside);
+  /** Quello che si è deciso per questo video soltanto, contro l'impostazione. */
+  const [place, setPlace] = useState<{ url: string; outside: boolean } | null>(null);
+  const xtreamUrl = !isOffline && answer?.source?.via === "xtream" ? answer.source.url : null;
+  const playsHere = account !== null && canPlayHere(account);
+  const elsewhere =
+    (xtreamUrl !== null || (waiting && !isOffline)) &&
+    (!playsHere || (place && place.url === xtreamUrl ? place.outside : openOutside));
+  const openElsewhere = xtreamUrl && !elsewhere ? () => setPlace({ url: xtreamUrl, outside: true }) : undefined;
+  /** Nessun indirizzo da nessuna parte: al posto del video c'è come trovarlo. */
+  const missing = !resolving && !content.manifestUrl;
+  /** C'è una libreria da cui scegliere, ma nessuno ha scelto. */
+  const unchosen = hasOwnSources && !selectedItem;
+
+  // Il pannello Xtream sta già al posto del video, quando il video non c'è.
+  const tabs = TABS.filter((tab) => tab.id !== "xtream" || (account !== null && !missing));
+  const downloadable = useMemo(() => playable.filter((c) => c.manifestUrl), [playable]);
+
+  function searchAgain(fresh: boolean) {
+    if (!targetItem) return;
+    if (fresh) setRefreshing(targetItem.id);
+    forget(targetItem.id);
+  }
+
+  // Un'altra app non racconta com'è andata: che sia finita lo dice chi guarda.
+  function finishElsewhere() {
+    markWatchedInLibrary(content.id);
+    if (part) pushToast("success", t("Player.segnata_come_vista", { v0: part }));
+    if (upNext) selectContent(upNext.id);
+  }
+
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6 px-[var(--gutter)] py-6 sm:py-10">
       <header className="flex flex-col gap-1.5">
@@ -516,8 +652,26 @@ export function Player() {
           title={t("Player.nessuna_sorgente_sul_tuo")}
           description={t("Player.scrivi_una_volta_sola")}
           action={
-            <button type="button" onClick={() => openSettings("sorgenti")} className="btn btn-secondary">
-              {t("Player.scrivi_l_indirizzo")}
+            <div className="flex flex-wrap justify-center gap-2">
+              <button type="button" onClick={() => openSettings("sorgenti")} className="btn btn-secondary">
+                {t("Player.scrivi_l_indirizzo")}
+              </button>
+              {!account && (
+                <button type="button" onClick={() => openSettings("xtream")} className="btn btn-secondary">
+                  {t("Player.collega_xtream")}
+                </button>
+              )}
+            </div>
+          }
+        />
+      )}
+      {unchosen && (
+        <EmptyState
+          title={t("Player.scegli_cosa_guardare")}
+          description={t("Player.apri_un_titolo")}
+          action={
+            <button type="button" onClick={() => navigate("/libreria")} className="btn btn-primary">
+              {t("Player.vai_alla_libreria")}
             </button>
           }
         />
@@ -525,13 +679,13 @@ export function Player() {
 
       {/* What the player is doing about the address, so a title that won't
           start says why instead of sitting on a black rectangle. */}
-      {resolving && (
+      {resolving && !waiting && (
         <p role="status" className="text-sm text-text-muted">
           {t("Player.cerco")}{baseContent.title}{t("Player.sui_tuoi_indirizzi")}
           {linkHosts.some((h) => h.enabled) ? t("Player.e_sui_siti_che") : ""}…
         </p>
       )}
-      {!resolving && resolvedUrl === null && (
+      {resolvedUrl === null && (addresses.length > 0 || linkHosts.some((h) => h.enabled)) && (
         <div role="alert" className="rounded-md bg-surface px-4 py-3 text-sm text-text-muted shadow-[var(--shadow-sm)]">
           {/* Il rosso sta sul titoletto e sull'icona: il paragrafo che spiega
               cosa fare si legge nel tono del testo, non come un allarme. */}
@@ -575,7 +729,47 @@ export function Player() {
           scena, invisibile a schermo intero e illeggibile oltre la mezza
           dozzina di titoli. Ora è il pannello "Episodi" dentro il player. */}
 
+      {elsewhere && (
+        <ExternalStage
+          url={xtreamUrl ?? ""}
+          title={label}
+          text={waitingText ?? (playsHere ? t("Player.aprilo_nell_app") : t("Player.questo_server_non_ha"))}
+        >
+          {xtreamUrl && (
+            <>
+              {playsHere && (
+                <button
+                  type="button"
+                  onClick={() => setPlace({ url: xtreamUrl, outside: false })}
+                  className="btn btn-plain btn-sm"
+                >
+                  {t("Player.riproduci_qui")}
+                </button>
+              )}
+              {(part || selectedItem?.status !== "Visto") && (
+                <button type="button" onClick={finishElsewhere} className="btn btn-plain btn-sm">
+                  {upNext
+                    ? t("Player.finita_passa_a", { v0: `S${upNext.seasonNumber} · E${upNext.episodeNumber}` })
+                    : t("Player.segna_come_visto")}
+                </button>
+              )}
+            </>
+          )}
+        </ExternalStage>
+      )}
+
       <div className="pv-app">
+        {missing && targetItem && account && (
+          <XtreamPanel
+            item={targetItem}
+            account={account}
+            outcome={answer?.xtream}
+            busy={resolving}
+            position={position}
+            onSearch={searchAgain}
+          />
+        )}
+        {!elsewhere && !missing && !unchosen && (
         <VideoPlayer
           content={content}
           onSelectContent={selectContent}
@@ -586,7 +780,9 @@ export function Player() {
           isPrimaryHostActive={!activeHost || activeHost.role === "primary"}
           resolveRecommendations={resolveRecommendations}
           onPlayerReady={onPlayerReady}
-          sourceLabel={isOffline ? t("Player.dai_download") : null}
+          sourceLabel={isOffline ? t("Player.dai_download") : xtreamUrl ? "Xtream" : null}
+          waitingText={waitingText}
+          onOpenElsewhere={openElsewhere}
           onCompleted={markWatchedInLibrary}
           label={label}
           reaction={reactionOf(selectedItem?.vote)}
@@ -597,6 +793,7 @@ export function Player() {
           onShareMoment={selectedItem ? shareMoment : undefined}
           startAtSec={startAtSec}
         />
+        )}
 
         <MarathonBar marathon={marathon} onJumpTo={(i) => selectContent(marathonPlaylist[i]?.id ?? null)} />
 
@@ -613,7 +810,7 @@ export function Player() {
         {selectedItem && (
         <>
         <div className="pv-app-toolbar">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -650,9 +847,20 @@ export function Player() {
         {panel === "sites" && (
           <LinkHostPanel item={targetItem} outcome={siteOutcome} busy={resolving} />
         )}
+        {panel === "xtream" && account && !missing && (
+          <XtreamPanel
+            item={selectedItem}
+            account={account}
+            outcome={answer?.xtream}
+            busy={resolving}
+            position={position}
+            onSearch={searchAgain}
+            onOpenElsewhere={openElsewhere}
+          />
+        )}
         {panel === "downloads" && (
           <DownloadManagerUI
-            library={playable}
+            library={downloadable}
             onPlayOffline={playOffline}
             offlineContentId={offline?.contentId ?? null}
           />

@@ -18,7 +18,8 @@ tuo dispositivo.
 
 Ti dice cosa guardare, in che ordine e dove trovarlo. C'è anche un player
 (pagina **Player**), che riproduce le sorgenti che indichi tu: l'indirizzo del
-tuo server, scritto una volta sola nelle Impostazioni.
+tuo server, scritto una volta sola nelle Impostazioni, o il tuo account
+[Xtream](#xtream-guarda-nel-tuo-elenco-e-i-canali), con i canali in diretta.
 
 ## Stack
 
@@ -54,7 +55,7 @@ npm run dev      # ambiente di sviluppo
 npm run build    # build di produzione (tsc + vite build)
 npm run lint      # oxlint, e un avviso conta come errore
 npm test          # scripts/tests: migrazioni, episodi, backup, consigli, saghe, filtri, importazione…
-npm run test:e2e  # Playwright: avvio, aggiunta, una puntata segnata, esportazione
+npm run test:e2e  # Playwright: avvio, aggiunta, una puntata segnata, esportazione; Xtream con un server finto
 npm run contrast  # WCAG AA su ogni coppia testo/sfondo dei due temi
 npm run budget    # dopo la build: primo caricamento sotto i 200 KB gzip
 ```
@@ -76,7 +77,8 @@ src/
   components/   componenti UI (poster, sheet, saghe, maratona, timeline, nav…)
   pages/        Home («Stasera»), Libreria, Cerca, Tu — le quattro della barra —
                 più Saghe, Scopri, Critico, Player, Diagnostica, raggiunte da
-                dentro invece che da una voce fissa.
+                dentro invece che da una voce fissa. Canali c'è solo per chi ha
+                collegato un account Xtream.
                   Tu.tsx      fonde le vecchie pagine Dati e Profilo: erano due
                               destinazioni per la stessa domanda, e si vedeva
                               dai loro due stati vuoti diversi
@@ -117,6 +119,12 @@ src/
                   dnsGuide.ts       riferimento DoH/DoT e resolver pubblici
                   doh.ts            risoluzione via DoH dal browser, come
                                     diagnosi: è il nome o è il server?
+                  xtream.ts         il protocollo Xtream: accesso, elenchi, guida,
+                                    indirizzi dei video
+                  xtreamCatalog.ts  gli elenchi tenuti sul dispositivo
+                  xtreamMatch.ts    riconoscere un titolo della libreria nel nome
+                                    che gli ha dato un fornitore
+                  externalPlayer.ts passare un video a VLC, Infuse o altre app
   player/       il player, autonomo dal resto dell'app:
                   hooks/      motore video (hls.js), gesture, sottotitoli,
                               maratona, download, watch party, cast,
@@ -138,6 +146,7 @@ src/
                   SourcePanel.tsx       configurazione per titolo (stream,
                                         sottotitoli, marker, anteprime)
                   resolveSource.ts      quale indirizzo usare, provandoli in ordine
+                  findOnXtream.ts       il titolo, o la puntata, nell'elenco Xtream
                   searchOnLinkHost.ts   la ricerca sui siti indicati, ultimo
                                         passo di resolveSource
                   clock.ts              minutaggi mm:ss
@@ -162,7 +171,8 @@ Tutti e tre, più la lista degli host, finiscono nell'**esporta/importa**: sono 
 scritti a mano che nessuno può ricostruire, quindi seguono la stessa regola della
 libreria. Le misure del player (posizioni di ripresa, ping storici) restano fuori
 perché si rifanno da sole, e i ping di un altro dispositivo descriverebbero una
-rete che non è la tua.
+rete che non è la tua. Resta fuori anche `useXtream`, per il motivo opposto: ci
+sono dentro utente e password, e un backup si manda in giro.
 
 ## Funzionalità principali
 
@@ -189,6 +199,10 @@ rete che non è la tua.
 - **Cast con le facce**: foto tonde, nome e personaggio, con «mostra tutti».
   Un attore si ricorda per la faccia e per il ruolo prima che per il nome; senza
   TMDB restano le pastiglie con i nomi, che la libreria ha comunque.
+- **Xtream**: chi ha un account lo scrive una volta nelle Impostazioni. Da lì
+  **Guarda** cerca il titolo nel suo elenco e lo apre, puntata compresa, e nel
+  menu compare **Canali**, con le dirette divise per categoria
+  ([come funziona](#xtream-guarda-nel-tuo-elenco-e-i-canali)).
 - **Dove guardarlo, diviso per come ci arrivi**: **Streaming** (compreso
   nell'abbonamento), **Gratis**, **Noleggia** e **Acquista** in file separate,
   ognuna con le icone quadrate dei servizi invece dei nomi scritti. Erano un
@@ -561,7 +575,7 @@ rete che non è la tua.
 
 Le impostazioni sono un indice: righe raggruppate — icona, titolo, sottotitolo,
 freccia — e una schermata per volta. Le sezioni sono le stesse di prima
-(chiavi e modello, indirizzi delle sorgenti, Link Host, aspetto, Home su
+(chiavi e modello, indirizzi delle sorgenti, Link Host, Xtream, aspetto, Home su
 misura, televisore, controllo genitori, dati e backup, diagnostica); quello che
 cambia è che per cambiare il colore d'accento non si passa più davanti a due
 chiavi API. In fondo c'è **Informazioni**: di cosa è fatta l'app, con chi parla
@@ -708,7 +722,9 @@ un pelo dalla parte sbagliata.
 ## Player: come dargli qualcosa da riprodurre
 
 La pagina Player prende i titoli dalla tua libreria e mostra quelli per cui c'è
-una sorgente. Due strade:
+una sorgente. Chi ha un account Xtream può saltare tutto questo e leggere
+[la sua sezione](#xtream-guarda-nel-tuo-elenco-e-i-canali). Per un server tuo le
+strade sono due:
 
 **Il modo veloce, se i tuoi video stanno tutti sullo stesso server.** Vai in
 **Impostazioni → Indirizzi delle tue sorgenti** e scrivi l'indirizzo una volta
@@ -749,9 +765,9 @@ disponibili (`{slug}`, `{titolo}`, `{anno}`, `{tmdb}`, `{s}`, `{e}`, `{ss}`,
 3. il titolo compare fra quelli riproducibili in cima alla pagina Player.
 
 Il player prova nell'ordine: l'indirizzo del singolo titolo, poi il suo link
-personale, poi gli indirizzi delle Impostazioni e gli host, poi l'indice delle
-cartelle di quegli stessi indirizzi, e come ultima cosa i **Link Host** — i siti
-che hai indicato tu, se ne hai indicati.
+personale, poi l'account Xtream, poi gli indirizzi delle Impostazioni e gli host,
+poi l'indice delle cartelle di quegli stessi indirizzi, e come ultima cosa i
+**Link Host** — i siti che hai indicato tu, se ne hai indicati.
 
 Ogni indirizzo provato sta su un server o su un sito che hai scritto tu.
 CineMate non ne contiene nessuno.
@@ -786,6 +802,49 @@ solo queste, ed è documentato cosa servirebbe:
 
 Le **tracce audio** non vanno configurate: sono dichiarate dal manifest e hls.js
 le trova da sé.
+
+## Xtream: «Guarda» nel tuo elenco, e i canali
+
+Un server **Xtream** è quello a cui si collegano le app per la TV via internet:
+un indirizzo, un utente, una password, e in cambio tre elenchi — canali, film,
+serie. Si collega in **Impostazioni → Xtream**. Se hai il link della playlist
+(`…/get.php?username=…`), incollalo nella prima casella: le altre si riempiono
+da sole.
+
+**«Guarda» lo cerca lì.** Vale ovunque ci sia un pulsante per riprodurre: scheda,
+«Stasera», ricerca, elenco delle puntate. Un fornitore non scrive «Il padrino -
+Parte II» ma `|IT| Il Padrino 2 (1974) FHD`, quindi si toglie quello che descrive
+il file e si confrontano titolo, titolo originale, anno e, quando il server lo
+dà, codice TMDB. Parte da solo soltanto se è quello: due film con lo stesso nome
+e nessun anno per distinguerli diventano una domanda. Se non lo trova, il
+pannello **Xtream** del player propone quello che gli somiglia e lascia cercare a
+mano; la scelta resta per quel titolo. Lì si trovano anche le altre versioni
+(lingua, qualità).
+
+**I canali** hanno la loro pagina, che compare nel menu quando l'account c'è:
+ricerca, categorie, preferiti, e sotto quello aperto cosa c'è adesso e cosa viene
+dopo, se il server ha la guida.
+
+**Cosa un browser non può fare**, e la strada che resta:
+
+| Il server | Elenchi | Video |
+|---|---|---|
+| ha `https` e dà il permesso ai siti (CORS) | sì | qui |
+| ha `https`, ma non dà il permesso | con un [lettore di pagine](#il-lettore-di-pagine) | qui film e serie; i canali se il browser sa leggere una diretta da solo (Safari, Chrome recente), se no in un'altra app |
+| ha solo `http` | con un lettore di pagine | in un'altra app |
+
+«Un'altra app» vuol dire VLC o Infuse su iPhone e iPad, VLC o quella che vuoi su
+Android, Infuse su Mac, e su ogni computer un file `.m3u` che si apre con il tuo
+lettore. Il pulsante c'è sempre, anche quando il video parte qui: serve per un
+film muto (audio in AC-3 o DTS) o per chi preferisce così, e in quel caso si
+sceglie una volta per tutte nelle Impostazioni.
+
+**Utente e password** stanno in `localStorage` su questo dispositivo. Non entrano
+nel backup, nel registro degli errori né in quello che condividi, e vanno solo al
+tuo server — o al tuo lettore di pagine, se scegli tu di farlo passare di lì.
+Scollegando si cancellano, insieme agli elenchi.
+
+CineMate non fornisce canali né film e non suggerisce server.
 
 ## Link Host: cercare su un sito invece che su una cartella
 
@@ -935,7 +994,7 @@ Dove invece quell'idea funziona è *dentro il lettore*, che browser non è: lì 
 `User-Agent` si scrive, e cambia davvero cosa il sito serve. Il Worker della
 guida lo fa.
 
-Tre cose vanno dette prima di scriverne uno:
+Quattro cose vanno dette prima di scriverne uno:
 
 - **CineMate non ne contiene e non ne propone nessuno**, per la stessa ragione
   per cui non contiene indirizzi di siti. La casella è vuota finché non la
@@ -943,6 +1002,9 @@ Tre cose vanno dette prima di scriverne uno:
 - **Il lettore vede ogni indirizzo che gli passi.** Uno tuo è una cosa fra te e
   il tuo server; uno pubblico di terzi è una persona in mezzo che legge la tua
   navigazione. La differenza è tutta lì.
+- **Con Xtream vede anche utente e password**, perché in quel protocollo stanno
+  dentro l'indirizzo. Per questo non parte mai da solo: lo chiede il modulo, dopo
+  averlo detto.
 - **Non riproduce.** Il lettore serve a *leggere pagine*, non a far passare il
   video: il flusso lo chiede `hls.js` direttamente all'host, e se quell'host non
   manda CORS il film non parte comunque. È l'ultima riga della tabella, ed è

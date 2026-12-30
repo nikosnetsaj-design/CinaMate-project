@@ -4,10 +4,11 @@ import { useWebViewer } from "../../store/useWebViewer";
 import { useSettingsSheet } from "../../store/useSettingsSheet";
 import { usePlayerSources } from "../../store/usePlayerSources";
 import { useLibrary } from "../../store/useLibrary";
-import { effectiveUrl, hostLabel, searchUrlsFor, buildQuery, defaultPosition } from "../../lib/linkHost";
+import { effectiveUrl, hostLabel, searchUrlsFor, buildQuery, chosenPosition } from "../../lib/linkHost";
 import { searchOnLinkHosts, outcomeMessage } from "../searchOnLinkHost";
 import type { SearchOutcome } from "../searchOnLinkHost";
 import type { Item } from "../../types";
+import { EpisodeFields } from "./EpisodeFields";
 import { t } from "../../lib/i18n";
 
 /**
@@ -37,14 +38,9 @@ export function LinkHostPanel({
   const source = usePlayerSources((s) => (item ? s.sources[item.id] : undefined));
   const pushToast = useLibrary((s) => s.pushToast);
 
-  // Assente = «usa il valore ricavato»: stagione 1, episodio visti+1. Scritto =
-  // vince. Vedi PlayerSource.searchSeason.
-  const fallback = item ? defaultPosition(item) : { season: 1, episode: 1 };
-  const position = {
-    season: source?.searchSeason ?? fallback.season,
-    episode: source?.searchEpisode ?? fallback.episode,
-  };
-  const overridden = source?.searchSeason !== undefined || source?.searchEpisode !== undefined;
+  // Assente = «usa il valore ricavato» dal registro. Scritto = vince. Vedi
+  // PlayerSource.searchSeason.
+  const position = item ? chosenPosition(item, source) : { season: 1, episode: 1 };
 
   const [retrying, setRetrying] = useState(false);
   const [retryOutcome, setRetryOutcome] = useState<SearchOutcome | null>(null);
@@ -104,53 +100,8 @@ export function LinkHostPanel({
             <span className="pv-mono">{buildQuery(item, enabled[0].recipe, position)}</span>
           </p>
 
-          {/*
-            La libreria conta gli episodi come un totale unico, non per
-            stagione: da «visti: 27» non si ricava se sia S02E03 o S03E01, e
-            indovinare quale episodio stai per guardare è il tipo di errore che
-            ti fa partire quello sbagliato. Quindi il valore predefinito è
-            l'unico onesto — S01E{visti+1} — e queste due caselle sono il modo
-            di correggerlo. Senza, i percorsi annidati per stagione non
-            avrebbero mai un numero da mettere dentro.
-          */}
-          {item.kind !== "film" && (
-            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-              <label className="pv-field" style={{ padding: 0, maxWidth: 110 }}>
-                <span>{t("player_LinkHostPanel.stagione")}</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={position.season}
-                  onChange={(e) =>
-                    patchSource(item.id, { searchSeason: Math.max(1, Number(e.target.value) || 1) })
-                  }
-                />
-              </label>
-              <label className="pv-field" style={{ padding: 0, maxWidth: 110 }}>
-                <span>{t("player_LinkHostPanel.episodio")}</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={position.episode}
-                  onChange={(e) =>
-                    patchSource(item.id, { searchEpisode: Math.max(1, Number(e.target.value) || 1) })
-                  }
-                />
-              </label>
-              {overridden && (
-                <button
-                  type="button"
-                  className="pv-btn-tiny"
-                  onClick={() =>
-                    patchSource(item.id, { searchSeason: undefined, searchEpisode: undefined })
-                  }
-                >
-                  {t("player_LinkHostPanel.torna_a_s")}{String(fallback.season).padStart(2, "0")}E
-                  {String(fallback.episode).padStart(2, "0")}
-                </button>
-              )}
-            </div>
-          )}
+          {/* I percorsi annidati per stagione vogliono i numeri giusti. */}
+          {item.kind !== "film" && <EpisodeFields item={item} />}
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {enabled.map((host) => {

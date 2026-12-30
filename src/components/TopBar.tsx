@@ -8,12 +8,13 @@ import { useSettingsSheet } from "../store/useSettingsSheet";
 import { useSelectedItem } from "../store/useSelectedItem";
 import { useTheme } from "../store/useTheme";
 import { useWebViewer } from "../store/useWebViewer";
+import { useXtream } from "../store/useXtream";
 import { useVisibleItems } from "../lib/useVisibleItems";
 import { useUpcoming } from "../lib/useUpcoming";
 import { effectiveUrl, hostLabel, withProtocol } from "../lib/linkHost";
 import { clearTmdbCaches } from "../lib/tmdb";
 import { countdown, dayLabel } from "../lib/format";
-import { BellIcon, ChevronRightIcon, DotsIcon, GearIcon, GlobeIcon, LinkIcon, MoonIcon, PeopleIcon, PersonIcon, ServicesIcon, PlusIcon, PulseIcon, RefreshIcon, SunIcon } from "./icons";
+import { BellIcon, ChannelsIcon, ChevronRightIcon, DotsIcon, GearIcon, GlobeIcon, LinkIcon, MoonIcon, PeopleIcon, PersonIcon, ServicesIcon, PlusIcon, PulseIcon, RefreshIcon, SunIcon } from "./icons";
 import { statusLabel, t } from "../lib/i18n";
 
 /**
@@ -328,6 +329,7 @@ export function QuickMenu() {
   const hosts = useLinkHosts((s) => s.hosts);
   const theme = useTheme((s) => s.theme);
   const toggleTheme = useTheme((s) => s.toggle);
+  const hasChannels = useXtream((s) => s.account !== null);
   const navigate = useNavigate();
 
   const firstHost = hosts.find((h) => h.enabled && h.url.trim());
@@ -390,6 +392,17 @@ export function QuickMenu() {
             />
 
             <div className="border-t border-border">
+              {hasChannels && (
+                <MenuItem
+                  icon={<ChannelsIcon size={16} />}
+                  label={t("nav.channels")}
+                  hint={t("menu.channels.hint")}
+                  onClick={() => {
+                    setOpen(false);
+                    navigate("/canali");
+                  }}
+                />
+              )}
               <MenuItem
                 icon={<PeopleIcon size={16} />}
                 label={t("nav.duo")}

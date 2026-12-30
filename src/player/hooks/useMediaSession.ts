@@ -4,8 +4,9 @@ import type { MediaContent } from '../types';
 type Actions = {
   play: () => void;
   pause: () => void;
-  seekTo: (sec: number) => void;
-  seekBy: (delta: number) => void;
+  /** Assenti in diretta: non c'è un avanti, e l'indietro dura pochi secondi. */
+  seekTo?: ((sec: number) => void) | null;
+  seekBy?: ((delta: number) => void) | null;
   next?: (() => void) | null;
 };
 
@@ -51,6 +52,7 @@ export function useMediaSession(content: MediaContent | null, isPlaying: boolean
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const hasNext = !!actions.next;
+  const canSeek = !!actions.seekTo;
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
@@ -59,12 +61,12 @@ export function useMediaSession(content: MediaContent | null, isPlaying: boolean
     const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
       ['play', () => actionsRef.current.play()],
       ['pause', () => actionsRef.current.pause()],
-      ['seekbackward', (d) => actionsRef.current.seekBy(-(d.seekOffset ?? 10))],
-      ['seekforward', (d) => actionsRef.current.seekBy(d.seekOffset ?? 10)],
-      ['seekto', (d) => { if (typeof d.seekTime === 'number') actionsRef.current.seekTo(d.seekTime); }],
+      ['seekbackward', canSeek ? (d) => actionsRef.current.seekBy?.(-(d.seekOffset ?? 10)) : null],
+      ['seekforward', canSeek ? (d) => actionsRef.current.seekBy?.(d.seekOffset ?? 10) : null],
+      ['seekto', canSeek ? (d) => { if (typeof d.seekTime === 'number') actionsRef.current.seekTo?.(d.seekTime); } : null],
       // Previous is bound to "back to the start of this one", the behaviour
       // every music player has trained people to expect from that button.
-      ['previoustrack', () => actionsRef.current.seekTo(0)],
+      ['previoustrack', canSeek ? () => actionsRef.current.seekTo?.(0) : null],
       // Registered only when there is somewhere to go: a dead "next" button on
       // the lock screen is worse than no button at all.
       ['nexttrack', hasNext ? () => actionsRef.current.next?.() : null],
@@ -87,7 +89,7 @@ export function useMediaSession(content: MediaContent | null, isPlaying: boolean
         }
       }
     };
-  }, [hasNext]);
+  }, [hasNext, canSeek]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;

@@ -64,6 +64,8 @@ const ListDetail = lazy(() => import("./pages/Lists").then((m) => ({ default: m.
 const Duo = lazy(() => import("./pages/Duo").then((m) => ({ default: m.Duo })));
 const ThisOrThat = lazy(() => import("./pages/ThisOrThat").then((m) => ({ default: m.ThisOrThat })));
 const Services = lazy(() => import("./pages/Services").then((m) => ({ default: m.Services })));
+// I canali di un abbonamento Xtream: la apre solo chi ne ha collegato uno.
+const Channels = lazy(() => import("./pages/Channels").then((m) => ({ default: m.Channels })));
 const ShareTarget = lazy(() => import("./pages/ShareTarget").then((m) => ({ default: m.ShareTarget })));
 
 /**
@@ -259,6 +261,14 @@ export default function App() {
               element={
                 <Suspense fallback={<PageSkeleton />}>
                   <Services />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/canali"
+              element={
+                <Suspense fallback={<PageSkeleton />}>
+                  <Channels />
                 </Suspense>
               }
             />

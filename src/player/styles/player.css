@@ -251,6 +251,24 @@
   to { background-position: -50% 0; }
 }
 
+/* Che cosa si sta aspettando, finché non c'è un indirizzo da riprodurre. */
+.pv-waiting {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  white-space: pre-line;
+  line-height: 1.5;
+  color: var(--pv-text);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85);
+  /* Il tocco resta della scena, che fa ricomparire i comandi. */
+  pointer-events: none;
+}
+
 /* Cinematic gradient scrims for control legibility */
 .pv-gradient-top,
 .pv-gradient-bottom {
@@ -676,6 +694,13 @@
   font-weight: 700;
   color: #1a1408;
 }
+.pv-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.pv-error-overlay .pv-btn-secondary {
+  background: transparent;
+  border: 1px solid var(--pv-border-strong);
+  color: var(--pv-text);
+}
+.pv-error-overlay .pv-btn-secondary:hover { border-color: var(--pv-accent); }
 /* The remedy, set below the diagnosis: long enough to be a sentence, quiet
    enough not to compete with the line that says what broke. */
 .pv-error-hint {
@@ -773,6 +798,9 @@
   /* On a phone the bar would sit on top of the scrub controls it is meant to
      explain; the picture is the only place with room left. */
   .pv-resume-bar { left: 12px; right: 12px; max-width: none; }
+  /* Una frase intera non sta accanto al suo pulsante: gli va sopra. */
+  .pv-resume-bar--long { flex-wrap: wrap; justify-content: space-between; row-gap: 8px; }
+  .pv-resume-bar--long .pv-resume-text { flex: 1 1 100%; }
   .pv-autoskip-note { right: 12px; }
 }
 
@@ -794,6 +822,23 @@
   font-weight: 600;
   color: var(--pv-text);
   font-variant-numeric: tabular-nums;
+}
+
+/* La diretta, al posto della barra del tempo. Il punto è rosso come in ogni
+   televisore: è l'unico segno che si riconosce senza leggere. */
+.pv-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--pv-text);
+}
+.pv-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pv-accent-2-text);
 }
 
 .pv-progress-track {
@@ -1178,6 +1223,31 @@
   font-family: inherit;
 }
 
+.pv-panel p { margin: 0; line-height: 1.5; }
+
+/* Le voci fra cui scegliere: si tocca la riga intera, non una parola. */
+.pv-choices { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pv-panel .pv-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+  background: var(--pv-bg);
+  color: var(--pv-text);
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-align: left;
+}
+.pv-panel button.pv-choice:hover { border-color: var(--pv-accent); }
+.pv-panel .pv-choice--current { border-color: var(--pv-border-strong); }
+.pv-choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.pv-choice-text .pv-dim { font-size: 0.75rem; font-weight: 400; }
+
 /* ===================== Downloads ===================== */
 .pv-storage-bar {
   position: relative;
@@ -1559,6 +1629,15 @@
   .pv-recommendations { gap: 10px; padding: 12px; }
   .pv-recommendations h4 { font-size: 1.1rem; }
   .pv-rec-card { width: 84px; }
+
+  /* Diagnosi, rimedio e due pulsanti in 180 pixel: l'icona è la sola cosa che
+     non dice niente in più, e il resto si scorre se non ci sta. */
+  .pv-error-overlay { gap: 6px; padding: 10px 14px; justify-content: safe center; overflow-y: auto; }
+  .pv-error-overlay svg { display: none; }
+  .pv-error-overlay p { font-size: 0.85rem; }
+  .pv-error-overlay .pv-error-hint { font-size: 0.78rem; line-height: 1.4; }
+  .pv-error-overlay button { padding: 7px 14px; font-size: 0.82rem; }
+  .pv-waiting { font-size: 0.9rem; }
 }
 
 /* ------------------------------------------------------------------ */

@@ -57,6 +57,18 @@ const gap = serie({ seasonEpisodes: [3], watched: [{ season: 1, episode: 1, date
 check("prossimo: il primo buco, non dopo l'ultimo", fmt([ep.nextEpisode(gap)!]) === "S1E2");
 check("prossimo: un film non ne ha", ep.nextEpisode({ ...serie(), kind: "film" }) === null);
 
+// 4-bis. La puntata dopo *questa*, qualunque cosa dica il registro.
+const after = (over: Record<string, unknown>, season: number, episode: number) => {
+  const next = ep.followingEpisode(serie(over), { season, episode });
+  return next && fmt([next]);
+};
+check("dopo: nella stessa stagione", after({ seasonEpisodes: [2, 3] }, 2, 1) === "S2E2");
+check("dopo: comincia la stagione nuova", after({ seasonEpisodes: [2, 3] }, 1, 2) === "S2E1");
+check("dopo l'ultima: niente", after({ seasonEpisodes: [2, 3] }, 2, 3) === null);
+check("dopo, senza divisione: il numero seguente", after({ seasonEpisodes: undefined, seasons: undefined }, 1, 12) === "S1E13");
+check("un anime che è un film non è una serie", !ep.isSeriesTitle({ kind: "anime", tmdbMediaType: "movie" } as any) && ep.isSeriesTitle({ kind: "anime", tmdbMediaType: "tv" } as any));
+check("senza TMDB decide il tipo", ep.isSeriesTitle({ kind: "serie" } as any) && !ep.isSeriesTitle({ kind: "doc" } as any));
+
 // 5. «Visto fino a qui» attraversa le stagioni quando la divisione c'è.
 check("fino a S2E2", fmt(ep.upTo(serie({ seasonEpisodes: [3, 3] }), { season: 2, episode: 2 })) === "S1E1 S1E2 S1E3 S2E1 S2E2");
 check("fino a S2E2 senza divisione: solo la stagione 2", fmt(ep.upTo(serie({ seasonEpisodes: undefined }), { season: 2, episode: 2 })) === "S2E1 S2E2");

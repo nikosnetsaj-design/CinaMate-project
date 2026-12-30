@@ -13,7 +13,8 @@ già abbonato.
 
 Per i titoli sotto licenza ti porta con un tocco dove la licenza sta — Netflix,
 Prime Video, Disney+, RaiPlay, Sky, cinema. Per le tue sorgenti c'è un player
-interno (§3.6).
+interno (§3.6), e per chi ha un account Xtream i suoi film, le sue serie e i suoi
+canali in diretta (§3.6-bis).
 
 ---
 
@@ -249,7 +250,7 @@ il resto al servizio che ha la licenza.
 | **Preferenze che restano** | Rimettere lingua, volume e velocità a ogni episodio | Volume, muto, velocità, lingua di audio e sottotitoli, stile dei sottotitoli e tetto di qualità valgono per ogni titolo che apri | Essenziale ✅ |
 | **Controlli di sistema** | Il telefono in tasca non si mette in pausa | Titolo, copertina e comandi sulla schermata di blocco, nelle notifiche e sui tasti multimediali (Media Session) | Essenziale ✅ |
 | **Schermo che non si spegne** | Il telefono si oscura dopo trenta secondi di film | Wake Lock tenuto solo mentre scorre il video, mai in pausa | Essenziale ✅ |
-| **Errori che dicono il rimedio** | «Impossibile riprodurre il contenuto» non è una diagnosi | 404, CORS, accesso negato, codec, playlist non valida: ognuno con la sua causa e cosa fare — e «Riprova» solo dove aspettare può servire | Essenziale ✅ |
+| **Errori che dicono il rimedio** | «Impossibile riprodurre il contenuto» non è una diagnosi | 404, CORS, accesso negato, codec, playlist non valida: ognuno con la sua causa e cosa fare — e «Riprova» solo dove aspettare può servire. Vale anche per il film che va ma è muto: l'audio in AC-3 o DTS quasi nessun browser lo legge, e lo si dice invece di lasciar cercare il guasto nel volume | Essenziale ✅ |
 | **Ritorno dalla rete** | Un tunnel chiude la serata | Riparte da solo quando la connessione torna, senza toccare niente | Essenziale ✅ |
 | **Ripresa dichiarata** | Un salto silenzioso a 1:12:40 sembra un guasto | Dice da dove ha ripreso e offre «ricomincia da capo» | Utile ✅ |
 | **Spegnimento automatico** | Ci si addormenta e partono altri quattro episodi | 15/30/60 minuti o «fine episodio», con l'indicatore sempre visibile | Utile ✅ |
@@ -304,6 +305,46 @@ era anche per chi non usa mai il player.
 Disney+ vale ancora esattamente quanto diceva la versione precedente di questa
 sezione: hanno il loro, con la licenza, e meglio. Questo player non è per loro —
 è per il caso che quelli non coprono, cioè una sorgente che è già tua.
+
+### 3.6-bis Xtream — Utile ✅
+
+Chi ha un account su un server Xtream ha già un elenco di film, serie e canali,
+ma in un'altra app, che della libreria non sa niente. Qui si scrive una volta in
+**Impostazioni → Xtream**, e da lì in poi «Guarda» sa dove cercare.
+
+| Funzione | Problema | Beneficio |
+|---|---|---|
+| **Collegare l'account** | Tre dati da ricopiare, e se non va nessuno dice perché | Indirizzo, utente e password; incollando il link della playlist si riempiono da soli. Si prova subito, e un no è uno di questi: password sbagliata, abbonamento scaduto, server senza `https`, server che non si lascia leggere da un sito, nessuna risposta. Quando va, si apre la pagina dei canali: è la prova migliore |
+| **«Guarda» cerca nel tuo elenco** | La libreria dice «Il padrino - Parte II», il server `\|IT\| Il Padrino 2 (1974) FHD` | Si toglie quello che descrive il file e si confronta il resto: titolo, titolo originale, anno, codice TMDB quando c'è. Fra più versioni vince la tua lingua, poi il formato che un browser apre e la qualità; le altre restano nel pannello Xtream |
+| **La puntata giusta** | Una serie sono centinaia di file | Parte quella scelta nella scheda, o la prossima del registro. Alla fine parte la successiva, se il server ce l'ha; ogni puntata riprende dal suo minuto e si segna vista da sola |
+| **Quando non c'è, si dice** | «Non trovato» e basta è un vicolo cieco | Quello che somiglia si propone, si può cercare a mano con le parole del fornitore, e la scelta si ricorda per quel titolo |
+| **Canali in diretta** | Migliaia di canali in un elenco solo | Una pagina con ricerca, categorie e preferiti; sotto il canale aperto, cosa c'è adesso e cosa viene dopo. Un canale spento lo dice, invece di restare nero |
+| **Apri in un'altra app** | Il browser non riproduce tutto: server senza `https`, audio in AC-3 o DTS, canali che escono solo in `ts` | VLC e Infuse su iPhone e iPad, VLC o l'app che vuoi su Android, Infuse su Mac; su computer e Android anche un file `.m3u`, e ovunque l'indirizzo da copiare. Si può scegliere una volta per tutte |
+
+**Quattro vincoli.**
+
+1. *Il film sbagliato è peggio di nessun film.* Un titolo parte da solo quando il
+   nome è lo stesso e l'anno non lo smentisce. Due *Aladdin* senza un anno per
+   distinguerli sono una domanda, non un tiro a sorte.
+2. *Nessun server nel codice.* È la regola 5 (§7): si cerca solo nell'elenco del
+   server che hai scritto tu, e l'app non ne conosce e non ne propone altri.
+3. *Utente e password non escono dal dispositivo*, se non verso quel server. Non
+   sono nel backup, nel registro degli errori, nelle condivisioni o nei download.
+   In un indirizzo Xtream le credenziali ci sono sempre, quindi gli indirizzi non
+   si salvano: di una versione scelta a mano si ricorda il numero.
+4. *Il limite si dichiara.* CineMate è una pagina `https`, e un browser da lì non
+   carica video `http`, né elenchi di un server che non dà il permesso (CORS). Gli
+   elenchi li può leggere un lettore di pagine tuo (§3.3.1), avvertendo che
+   vedrà le credenziali; i video in quel caso si aprono in un'altra app.
+
+**Perché dopo i tuoi indirizzi e prima di quelli costruiti.** Un indirizzo
+scritto per quel titolo è una scelta, e vince. Quelli costruiti dal nome (§3.6)
+sono tentativi, venti richieste per scoprire se un file c'è; l'elenco Xtream lo
+sa già. E se il server Xtream è spento, i tentativi si fanno lo stesso.
+
+**Con il controllo genitori.** Un server non dice per che età è una voce. Quelle
+nelle categorie per adulti spariscono sempre; canali e ricerca a mano restano
+nascosti finché i titoli non classificati lo sono (§3.9).
 
 ### 3.7 Profilo, dati, IA
 
@@ -578,12 +619,14 @@ src/
                   maratona, prossimo capitolo, persone, filtri, condivisione,
                   QR, obiettivi, controllo genitori)
   pages/          Home · Libreria · Saghe · Scopri · Dati · Critico · Player ·
-                  Diagnostica
+                  Canali · Diagnostica
   store/          Zustand: libreria, saghe, maratona, promemoria, obiettivi,
-                  layout della Home, controllo genitori, impostazioni, UI
+                  layout della Home, controllo genitori, account Xtream,
+                  impostazioni, UI
   lib/            tmdb · sagas · universes · upcoming · anthropic · backup ·
                   search · filters · recommend · goals · parental · accents ·
-                  share · stats · achievements · notify · errorLog · selfTest
+                  share · stats · achievements · notify · errorLog · selfTest ·
+                  xtream · externalPlayer
   player/         modulo autonomo: hooks · services · components · styles
 docs/             questa specifica
 ```
@@ -627,6 +670,12 @@ docs/             questa specifica
   Corollario pratico: `hls.js` da solo pesa più di tutto il resto dell'app, per
   cui la rotta è a caricamento differito e l'avvio di chi non apre il player
   resta identico a prima.
+- **Gli elenchi Xtream si scaricano interi e si tengono.** Il protocollo non sa
+  cercare: o tutto o niente, e tutto sono decine di migliaia di voci. Si scaricano
+  uno alla volta e stanno su IndexedDB per una settimana. Passato un giorno, i
+  canali si aggiornano quando apri la pagina, e film e serie quando ne cerchi uno
+  che nella copia non c'è. Il codice che parla con il server arriva solo al primo
+  uso: chi non ha un account non lo scarica.
 - **Due passate di sincronizzazione**, entrambe in background e una alla volta:
   la prima collega i titoli a TMDB, la seconda chiede a quale collezione
   appartiene ogni film e scarica la collezione una volta sola. Un film che
@@ -656,7 +705,8 @@ d'accento e Home riordinabile**, **condivisione di liste e codice QR**, **liste 
 **importazione da Letterboxd, Trakt, IMDb e TV Time**, **riassunto «Nelle
 puntate precedenti»**, **il tuo palato**, **stasera in due**, **questo o quello**, **quale abbonamento
 conviene**, **diario a quadretti con «un anno fa» e con chi/dove**, **l'anno come immagine 9:16 e 1:1**, **scorciatoie, condivisione verso l'app e numero sull'icona**, **tracce e ritardo dei sottotitoli per serie**,
-**controllo genitori**, **diagnostica con test e log errori**, **apri sul
+**controllo genitori**, **diagnostica con test e log errori**, **Xtream: «Guarda»
+che cerca nel tuo elenco, e i canali in diretta** (§3.6-bis), **apri sul
 servizio**, **navigazione da telecomando** e **copertina larga nella scheda**, e
 nel player **gesture**, **buffer adattivo** e **host con test
 velocità, priorità automatica e bilanciamento**.
@@ -703,5 +753,6 @@ sono decise.
    ci metti dentro è una tua scelta, esattamente come per un lettore installato
    sul computer. Il Link Host (§3.3.1) non è un'eccezione ma la stessa regola
    spostata di un passo: cerca *solo* sui siti che hai scritto tu, e solo dopo
-   che le tue sorgenti hanno dato niente. L'app non contiene, non propone e non
-   scopre alcun indirizzo per conto suo.
+   che le tue sorgenti hanno dato niente. Xtream (§3.6-bis) pure: cerca solo
+   nell'elenco del server che hai scritto tu, con il tuo account. L'app non
+   contiene, non propone e non scopre alcun indirizzo per conto suo.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SkipMarker, MediaContent } from '../types';
-import { markWatched, setWatchStatus } from '../services/statsAndHistory';
+import { markWatched } from '../services/statsAndHistory';
 import { getPlaybackPrefs } from '../services/playbackPrefs';
 
 export const AUTOPLAY_COUNTDOWN_SEC = 8;
@@ -44,7 +44,7 @@ export function usePlaybackExtras({ content, currentTime, duration, isPlaying, o
     setNextCancelled(false);
     setCountdown(null);
     setAutoSkipped(null);
-  }, [content?.id]);
+  }, [content?.id, content?.part]);
 
   // active Skip Intro / Skip Recap / Skip Credits marker
   useEffect(() => {
@@ -80,13 +80,12 @@ export function usePlaybackExtras({ content, currentTime, duration, isPlaying, o
 
   // mark watched near the end + drive the "next up" countdown
   useEffect(() => {
-    if (!content || !duration) return;
+    if (!content || content.live || !duration) return;
     const progress = currentTime / duration;
 
     if (progress >= COMPLETED_THRESHOLD && !markedRef.current) {
       markedRef.current = true;
-      markWatched(content.id);
-      setWatchStatus(content.id, 'completed');
+      markWatched(content.id, content.part);
       onCompleted?.(content.id);
     }
 

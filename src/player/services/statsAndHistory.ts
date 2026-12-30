@@ -16,6 +16,8 @@ export const PROGRESS_EVENT = 'cinemate:playback-progress';
 
 export type PlaybackHistoryEntry = {
   contentId: string;
+  /** La puntata a cui si riferisce, `S2 · E5`. Assente per un film. */
+  part?: string;
   positionSec: number;
   /**
    * Length of the title as the player measured it. Absent in entries written
@@ -92,12 +94,27 @@ function getHistory(): Record<string, HistoryEntry> {
 
 // ---------- Resume / history / status ----------
 
-export function saveProgress(contentId: string, positionSec: number, durationSec?: number) {
+/**
+ * Quello che si sa di questa puntata, se la voce salvata parla di lei.
+ *
+ * Una serie è una voce sola: senza questo controllo la seconda puntata
+ * ripartiva dal minuto in cui era finita la prima. Le voci scritte prima che
+ * `part` esistesse valgono per la puntata in corso, a meno che non dicano «già
+ * finita»: quella finita era un'altra.
+ */
+function entryFor(history: Record<string, HistoryEntry>, contentId: string, part?: string): HistoryEntry | undefined {
+  const entry = history[contentId];
+  if (!entry || entry.part === part) return entry;
+  return entry.part === undefined && entry.status !== 'completed' ? entry : undefined;
+}
+
+export function saveProgress(contentId: string, positionSec: number, durationSec?: number, part?: string) {
   const history = getHistory();
-  const prev = history[contentId];
+  const prev = entryFor(history, contentId, part);
   const prevStatus = prev?.status ?? 'not_started';
   history[contentId] = {
     contentId,
+    ...(part ? { part } : {}),
     positionSec,
     // A duration of 0 is what a live or still-loading manifest reports, so it
     // must never overwrite a length that was already measured.
@@ -125,17 +142,22 @@ export function clearProgress(contentId: string) {
   announce();
 }
 
-export function getResumePosition(contentId: string): number {
-  return getHistory()[contentId]?.positionSec ?? 0;
+export function getResumePosition(contentId: string, part?: string): number {
+  return entryFor(getHistory(), contentId, part)?.positionSec ?? 0;
 }
 
 export function getWatchStatus(contentId: string): WatchStatus {
   return getHistory()[contentId]?.status ?? 'not_started';
 }
 
-export function setWatchStatus(contentId: string, status: WatchStatus) {
+export function setWatchStatus(contentId: string, status: WatchStatus, part?: string) {
   const history = getHistory();
-  history[contentId] = { ...(history[contentId] ?? { contentId, positionSec: 0 }), status, updatedAt: Date.now() };
+  history[contentId] = {
+    ...(entryFor(history, contentId, part) ?? { contentId, positionSec: 0 }),
+    ...(part ? { part } : {}),
+    status,
+    updatedAt: Date.now(),
+  };
   writeJson(HISTORY_KEY, history);
 }
 
@@ -144,8 +166,8 @@ export function getWatchUpdatedAt(contentId: string): number | null {
   return getHistory()[contentId]?.updatedAt ?? null;
 }
 
-export function markWatched(contentId: string) {
-  setWatchStatus(contentId, 'completed');
+export function markWatched(contentId: string, part?: string) {
+  setWatchStatus(contentId, 'completed', part);
   const stats = getLifetimeStats();
   if (!stats.completedContentIds.includes(contentId)) {
     stats.completedContentIds.push(contentId);

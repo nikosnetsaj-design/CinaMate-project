@@ -25,6 +25,7 @@ function once(key: string, load: () => Promise<unknown>) {
 
 export function prefetchRoute(path: string) {
   if (path.startsWith("/player")) once("player", () => import("../pages/Player"));
+  if (path.startsWith("/canali")) once("canali", () => import("../pages/Channels"));
 }
 
 /** Spread onto a link to make hovering, focusing or touching it preload. */

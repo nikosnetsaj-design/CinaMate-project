@@ -33,7 +33,8 @@ export default function PlayerIndicators({
   const showNetworkBadge = networkQuality === 'poor' || networkQuality === 'offline';
   return (
     <div className="pv-indicators">
-      {quality && <span className="pv-badge">{quality.label}{isAuto ? t("player_PlayerIndicators.auto") : ''}</span>}
+      {/* Una sola qualità che non dichiara niente di sé non è una notizia. */}
+      {quality && (quality.height > 0 || quality.bitrate > 0) && <span className="pv-badge">{quality.label}{isAuto ? t("player_PlayerIndicators.auto") : ''}</span>}
       {audioLabel && <span className="pv-badge">{audioLabel}</span>}
       {subtitleLabel && <span className="pv-badge">{t("player_PlayerIndicators.cc")} {subtitleLabel}</span>}
       {sourceLabel && <span className="pv-badge pv-badge-active">{sourceLabel}</span>}

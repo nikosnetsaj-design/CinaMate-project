@@ -79,7 +79,9 @@ function buildEntry(
       item,
       pct,
       remainingMin: Math.max(0, Math.round((duration - entry.positionSec) / 60)),
-      label: resumeLabel(item),
+      // Il minuto è di una puntata precisa, che può non essere la prossima del
+      // registro: chi ne ha scelta una a mano riprende quella.
+      label: entry.part ?? resumeLabel(item),
       positionSec: Math.floor(entry.positionSec),
       hasPlayhead: true,
       touchedAt: entry.updatedAt,

@@ -5,7 +5,8 @@ import { getEndScreenRecommendations } from '../services/recommendationService';
 import type { Recommendation } from '../services/recommendationService';
 import type { GestureFeedback } from '../hooks/usePlayerGestures';
 import { AUTOPLAY_COUNTDOWN_SEC } from '../hooks/usePlaybackExtras';
-import { ErrorIcon } from './Icons';
+import type { PlayerFailure } from '../services/playerErrors';
+import { CloseIcon, ErrorIcon } from './Icons';
 import { t } from "../../lib/i18n";
 
 const MARKER_LABELS: Record<SkipMarker['type'], string> = {
@@ -100,23 +101,50 @@ export function GestureOverlay({ feedback }: { feedback: GestureFeedback | null 
 /**
  * A failure worth reading: what happened, and what to do about it.
  *
- * "Riprova" is only offered for failures that waiting could actually fix. On a
- * 404 or a missing codec the button would be a lie — it would fail identically,
+ * "Riprova" is only offered for failures that trying again could actually fix. On
+ * a 404 or a missing codec the button would be a lie — it would fail identically,
  * and hide the fact that the answer is in the configuration, not in the network.
  */
 export function ErrorOverlay({
   failure,
   onRetry,
+  onOpenElsewhere,
 }: {
-  failure: { message: string; hint: string; transient: boolean };
+  failure: PlayerFailure;
   onRetry: () => void;
+  /** Quello che questo browser non apre, spesso un'altra app sì. */
+  onOpenElsewhere?: () => void;
 }) {
   return (
     <div className="pv-error-overlay">
       <ErrorIcon />
       <p>{failure.message}</p>
       {failure.hint && <p className="pv-error-hint">{failure.hint}</p>}
-      {failure.transient && <button onClick={onRetry}>{t("player_Overlays.riprova")}</button>}
+      <div className="pv-error-actions">
+        {(failure.transient || failure.retry) && <button type="button" onClick={onRetry}>{t("player_Overlays.riprova")}</button>}
+        {onOpenElsewhere && (
+          <button type="button" className="pv-btn-secondary" onClick={onOpenElsewhere}>
+            {t("player_Overlays.apri_in_un_altra_app")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Il video va ma non si sente niente: il perché, e la strada per sentirlo. */
+export function SilentAudioBar({ onOpenElsewhere, onDismiss }: { onOpenElsewhere?: () => void; onDismiss: () => void }) {
+  return (
+    <div className="pv-resume-bar pv-resume-bar--long" role="status">
+      <span className="pv-resume-text">{t("player_Overlays.non_arriva_audio")}</span>
+      {onOpenElsewhere && (
+        <button type="button" className="pv-resume-action" onClick={onOpenElsewhere}>
+          {t("player_Overlays.apri_in_un_altra_app")}
+        </button>
+      )}
+      <button type="button" className="pv-icon-btn pv-resume-close" aria-label={t("player_ResumeBar.chiudi")} onClick={onDismiss}>
+        <CloseIcon />
+      </button>
     </div>
   );
 }

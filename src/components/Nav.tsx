@@ -3,9 +3,10 @@ import { useTheme } from "../store/useTheme";
 import { useCommandPalette } from "../store/useCommandPalette";
 import { useAddSheet } from "../store/useAddSheet";
 import { useSettingsSheet } from "../store/useSettingsSheet";
+import { useXtream } from "../store/useXtream";
 import { prefetchHandlers } from "../lib/prefetch";
 import { AlertsBell, QuickMenu } from "./TopBar";
-import { CompassIcon, GearIcon, HomeIcon, BookIcon as LibraryIcon, ListIcon, MoonIcon, PeopleIcon, ServicesIcon, PersonIcon, PlusIcon, ReelMark, SearchIcon, SparkleIcon, StackIcon, SunIcon } from "./icons";
+import { ChannelsIcon, CompassIcon, GearIcon, HomeIcon, BookIcon as LibraryIcon, ListIcon, MoonIcon, PeopleIcon, ServicesIcon, PersonIcon, PlusIcon, ReelMark, SearchIcon, SparkleIcon, StackIcon, SunIcon } from "./icons";
 import { t } from "../lib/i18n";
 
 /**
@@ -59,6 +60,9 @@ const SECONDARY = [
   { to: "/critico", label: t("nav.critic"), icon: SparkleIcon },
 ] as const;
 
+/** Solo con un account Xtream collegato: senza, sarebbe una porta su niente. */
+const CHANNELS = { to: "/canali", label: t("nav.channels"), icon: ChannelsIcon } as const;
+
 // Stessa barra sulle due sponde: si impara una interfaccia, non due.
 const MOBILE_ITEMS = NAV_ITEMS;
 
@@ -89,6 +93,7 @@ export function Nav() {
   const openPalette = useCommandPalette((s) => s.open);
   const openAddSheet = useAddSheet((s) => s.open);
   const openSettings = useSettingsSheet((s) => s.open);
+  const hasChannels = useXtream((s) => s.account !== null);
 
   return (
     <>
@@ -142,7 +147,7 @@ export function Nav() {
               queste stanno nel menu dei tre puntini — qui c'è la colonna, e
               una colonna vuota non è una virtù. */}
           <span className="mt-5 px-3 pb-1 t-label text-text-faint">{t("nav.more")}</span>
-          {SECONDARY.map(({ to, label, icon: Icon }) => (
+          {(hasChannels ? [CHANNELS, ...SECONDARY] : SECONDARY).map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}

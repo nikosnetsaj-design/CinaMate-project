@@ -23,6 +23,11 @@ export function isEpisodic(item: Pick<Item, "kind">): boolean {
   return SERIES_KINDS.has(item.kind);
 }
 
+/** Film o serie: comanda TMDB, perché un «anime» può essere un film. */
+export function isSeriesTitle(item: Pick<Item, "kind" | "tmdbMediaType">): boolean {
+  return item.tmdbMediaType ? item.tmdbMediaType === "tv" : isEpisodic(item);
+}
+
 export interface EpisodeRef {
   season: number;
   episode: number;
@@ -109,6 +114,18 @@ export function nextEpisode(item: Pick<Item, "watched" | "seasonEpisodes" | "sea
   if (item.episodes && list.length >= item.episodes) return null;
   const last = list[list.length - 1];
   return last ? { season: last.season, episode: last.episode + 1 } : { season: 1, episode: 1 };
+}
+
+/**
+ * La puntata che viene dopo questa, nell'ordine della serie: `null` quando era
+ * l'ultima che si conosce. Diversa da `nextEpisode`, che cerca il primo buco nel
+ * registro: chi comincia una serie dalla terza stagione, finita una puntata,
+ * vuole la successiva e non la prima di tutte.
+ */
+export function followingEpisode(item: Pick<Item, "seasonEpisodes" | "seasons" | "episodes">, ref: EpisodeRef): EpisodeRef | null {
+  const layout = seasonLayout(item);
+  if (!layout || ref.episode < (layout[ref.season - 1] ?? 0)) return { season: ref.season, episode: ref.episode + 1 };
+  return layout[ref.season] ? { season: ref.season + 1, episode: 1 } : null;
 }
 
 /** L'ultimo episodio visto in ordine di storia, non di data. */

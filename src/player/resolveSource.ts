@@ -4,33 +4,37 @@ import type { EpisodePick } from "../lib/sourceTemplate";
 import { discoverOnHosts } from "./discoverOnHost";
 import { isHlsUrl } from "./fromLibrary";
 import type { SourceLookup } from "./fromLibrary";
-import type { EpisodePosition, LinkHost } from "../lib/linkHost";
+import { defaultPosition, type EpisodePosition, type LinkHost } from "../lib/linkHost";
 import { searchOnLinkHosts } from "./searchOnLinkHost";
 import type { SearchOutcome } from "./searchOnLinkHost";
+import type { XtreamOutcome, XtreamSearch } from "./findOnXtream";
+import type { StreamFormat } from "./types";
 
 /**
  * Where a title's stream comes from, in priority order:
  *
  *   1. the address set for that one title in the player's Sorgenti panel;
  *   2. an `.m3u8` among its personal links;
- *   3. the addresses configured once — the three fields in Settings and the
+ *   3. your Xtream account, when there is one: its list either has the title or
+ *      doesn't, and says so without any guessing (see findOnXtream.ts);
+ *   4. the addresses configured once — the three fields in Settings and the
  *      hosts in the player's Host panel (see sourceAddresses.ts) — either
  *      written as a pattern or left bare, in which case the usual layouts under
  *      them are tried;
- *   4. failing that, the folder listing of those same addresses, read to find
+ *   5. failing that, the folder listing of those same addresses, read to find
  *      the file whose name matches the title;
- *   5. failing *that*, the Link Hosts: the sites you named, searched with the
+ *   6. failing *that*, the Link Hosts: the sites you named, searched with the
  *      title's own metadata, with the `.m3u8` pulled out of whatever answers
  *      (see searchOnLinkHost.ts).
  *
- * (3) and (4) are what remove the per-title work: name your server once and
+ * (4) and (5) are what remove the per-title work: name your server once and
  * every title on the shelf resolves through it. They are also the fallback
  * chain — if the first host doesn't answer, the second is tried, then the
  * third.
  *
- * (5) is last on purpose, and the order is the whole argument. Steps 1–4 ask a
- * server you own for a file you know is there; step 5 asks a stranger a
- * question and reads the answer. The first four are cheap, private and almost
+ * (6) is last on purpose, and the order is the whole argument. Steps 1–5 ask a
+ * server you named for a file you know is there; step 6 asks a stranger a
+ * question and reads the answer. The first five are cheap, private and almost
  * always right, so a title that resolves on your own host never touches a third
  * site at all.
  */
@@ -38,7 +42,9 @@ import type { SearchOutcome } from "./searchOnLinkHost";
 export type ResolvedSource = {
   url: string;
   /** How it was found — shown in the UI so the origin is never a mystery. */
-  via: "titolo" | "link" | "modello" | "indice" | "sito";
+  via: "titolo" | "link" | "xtream" | "modello" | "indice" | "sito";
+  /** Assente vuol dire `hls`. Un server Xtream dà film e puntate come file. */
+  format?: StreamFormat;
   /** Index of the address that produced it, when via === "modello". */
   templateIndex?: number;
   /** The page the stream was lifted from, when via === "sito". */
@@ -54,6 +60,8 @@ export type ResolvedSource = {
 export interface Resolution {
   source: ResolvedSource | null;
   site?: SearchOutcome;
+  /** Cos'ha detto l'account Xtream, anche quando il titolo si è poi trovato altrove. */
+  xtream?: XtreamOutcome;
 }
 
 /** Everything that could serve this title, cheapest-to-know first. */
@@ -105,6 +113,8 @@ export async function resolvePlayable(
     linkHosts?: LinkHost[];
     /** Quale episodio chiedere ai siti, quando non è `S01E{visti+1}`. */
     position?: Partial<EpisodePosition>;
+    /** L'account da interrogare. Assente: non ce n'è uno, o non va usato qui. */
+    xtream?: XtreamSearch;
   } = {},
 ): Promise<Resolution> {
   const { signal, linkHosts = [], position } = options;
@@ -115,20 +125,45 @@ export async function resolvePlayable(
   const pinned = candidates.find((c) => c.via !== "modello");
   if (pinned) return { source: pinned };
 
+  const xtream = options.xtream && (await askXtream(item, options.xtream, position, signal));
+  if (xtream?.kind === "trovato") return { source: { url: xtream.url, via: "xtream", format: xtream.format }, xtream };
+  if (signal?.aborted) return { source: null, xtream };
+
   const guessed = await firstResponding(candidates, signal);
-  if (guessed) return { source: guessed };
+  if (guessed) return { source: guessed, xtream };
 
   // Nothing was where it would have been. Ask the folders themselves.
   const found = await discoverOnHosts(item, addresses, signal);
-  if (found) return { source: { url: found, via: "indice" } };
+  if (found) return { source: { url: found, via: "indice" }, xtream };
 
   // Still nothing of your own. Now, and only now, ask the sites.
-  if (!linkHosts.length) return { source: null };
+  if (!linkHosts.length) return { source: null, xtream };
   const site = await searchOnLinkHosts(item, linkHosts, signal, position);
   return {
     source: site.kind === "flusso" ? { url: site.url, via: "sito", pageUrl: site.pageUrl } : null,
     site,
+    xtream,
   };
+}
+
+/**
+ * Il codice che parla con Xtream arriva solo quando serve: questo file lo usa
+ * anche «Guarda», quindi sta nel primo caricamento, e chi un account non ce l'ha
+ * non deve scaricarlo.
+ */
+async function askXtream(
+  item: Item,
+  search: XtreamSearch,
+  position: Partial<EpisodePosition> | undefined,
+  signal?: AbortSignal,
+): Promise<XtreamOutcome> {
+  try {
+    const { findOnXtream } = await import("./findOnXtream");
+    const { season, episode } = defaultPosition(item);
+    return await findOnXtream(item, search, { season: position?.season ?? season, episode: position?.episode ?? episode }, signal);
+  } catch {
+    return { kind: "errore", failure: "non-raggiungibile" };
+  }
 }
 
 const PROBE_TIMEOUT_MS = 5000;

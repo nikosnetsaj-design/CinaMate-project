@@ -127,6 +127,9 @@ pagina d'esempio: se la vedi, il modello è scritto bene.
 - «Pagina letta», che è la risposta al riquadro bianco.
 - La ricerca automatica sui **Siti** quando premi «Guarda» su un titolo: passa
   dalla stessa lettura, quindi eredita la stessa strada.
+- **Xtream**, quando il server ha solo `http` o non si lascia leggere da un sito:
+  gli elenchi passano dal lettore, se nel modulo premi «Usa il mio lettore». I
+  video di un server `http` si aprono comunque in un'altra app.
 
 **Non cambia:**
 
@@ -146,7 +149,8 @@ pagina d'esempio: se la vedi, il modello è scritto bene.
 1. **Il lettore vede ogni indirizzo che gli passi.** Uno tuo è una cosa fra te e
    il tuo Worker. Un servizio pubblico di terzi è una persona in mezzo che legge
    la tua navigazione: è il motivo per cui CineMate non ne propone nessuno e la
-   casella parte vuota.
+   casella parte vuota. Con Xtream l'indirizzo contiene anche utente e password:
+   lì usane solo uno tuo.
 2. **Senza il segreto, è un proxy aperto.** Chiunque trovi l'indirizzo può
    usarlo per scaricare qualunque cosa, e le richieste risultano fatte da te.
    La riga `SEGRETO` non è decorativa. Se vuoi stringere ancora, sostituisci
