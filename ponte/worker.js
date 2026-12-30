@@ -75,6 +75,12 @@ function reply(status, text, why = "ok") {
   return new Response(text, { status, headers: { ...COMMON_HEADERS, "x-cinemate-ponte": why } });
 }
 
+// Un fornitore può dire di no con un numero inventato, come 884. Una risposta web
+// non lo può avere: senza questo, il suo no diventerebbe «non risponde».
+function webStatus(status) {
+  return status > 599 ? 403 : status;
+}
+
 function webAddress(address, base) {
   const url = new URL(address, base);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("solo http e https");
@@ -126,7 +132,7 @@ async function deliver(response, from, target, method, through) {
     headers.delete("content-encoding");
     return new Response(rewritePlaylist(text, from, through), { headers });
   }
-  return new Response(response.body, { status: response.status, headers });
+  return new Response(response.body, { status: webStatus(response.status), headers });
 }
 
 function typeOf(url) {
@@ -179,7 +185,7 @@ async function fetchFromIp(url, method, headers) {
   }
 
   const [first, ...fields] = head.trim().split(/\r?\n/);
-  const status = Number(/^HTTP\/\S+ (\d{3})/.exec(first)?.[1]);
+  const status = webStatus(Number(/^HTTP\/\S+ (\d{3})/.exec(first)?.[1]));
   const answer = new Headers();
   for (const field of fields) {
     const colon = field.indexOf(":");
