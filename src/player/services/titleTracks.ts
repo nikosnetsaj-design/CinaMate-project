@@ -49,11 +49,12 @@ export function getTitleTracks(titleId: string | undefined): TitleTracks {
 
 export function rememberTitleTracks(titleId: string | undefined, patch: TitleTracks): void {
   if (!titleId) return;
-  const store = read();
-  store[titleId] = { ...store[titleId], ...patch, at: Date.now() };
+  const { [titleId]: before, ...others } = read();
   // I titoli guardati meno di recente escono per primi: è una memoria di
-  // comodo, non un archivio.
-  const kept = Object.entries(store)
+  // comodo, non un archivio. Quello appena toccato sta in testa anche quando
+  // l'orologio non lo distingue: due scritture nello stesso millisecondo
+  // facevano uscire proprio l'ultima.
+  const kept = Object.entries<TitleTracks>({ [titleId]: { ...before, ...patch, at: Date.now() }, ...others })
     .sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0))
     .slice(0, LIMIT);
   try {
