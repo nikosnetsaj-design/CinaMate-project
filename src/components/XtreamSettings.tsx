@@ -77,12 +77,15 @@ function useEnter() {
     },
 
     /** `typed` è l'indirizzo scritto a mano, quando ce n'è uno. */
-    withFile(file: PlaylistFile, typed: string) {
+    async withFile(file: PlaylistFile, typed: string) {
       const account: XtreamAccount = { ...file.login, server: serverOf(file.login, typed), id: newAccountId(), via: "file" };
       forgetCatalog();
-      saveFileCatalog(account, file);
+      // Prima gli elenchi e poi l'account: da un canale si passa subito a Safari o
+      // a VLC, e se questa pagina si chiude l'account da solo non serve a niente.
+      const kept = await saveFileCatalog(account, file);
       connect(account, null);
-      pushToast("success", t("XtreamSettings.elenco_letto"));
+      if (kept) pushToast("success", t("XtreamSettings.elenco_letto"));
+      else pushToast("info", t("XtreamSettings.elenco_non_conservato"));
       if (file.live.channels.length) openChannels();
     },
   };
@@ -285,7 +288,7 @@ function Way({ title, text, children }: { title: string; text: string; children:
  * La strada corta: gli elenchi da un file che il browser scarica in una pagina a
  * parte, dove un server senza `https` si può aprire.
  */
-function FileWay({ link, playsHere, onRead }: { link: string | null; playsHere: boolean; onRead: (file: PlaylistFile) => void }) {
+function FileWay({ link, playsHere, onRead }: { link: string | null; playsHere: boolean; onRead: (file: PlaylistFile) => Promise<void> }) {
   const outside = deviceKind() === "ios" ? t("XtreamSettings.in_safari_o_in_vlc") : t("XtreamSettings.per_esempio_in_vlc");
   return (
     <Way
@@ -297,7 +300,7 @@ function FileWay({ link, playsHere, onRead }: { link: string | null; playsHere: 
   );
 }
 
-function PlaylistFileSteps({ link, onRead }: { link: string | null; onRead: (file: PlaylistFile) => void }) {
+function PlaylistFileSteps({ link, onRead }: { link: string | null; onRead: (file: PlaylistFile) => Promise<void> }) {
   const pushToast = useLibrary((s) => s.pushToast);
   const input = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -318,7 +321,7 @@ function PlaylistFileSteps({ link, onRead }: { link: string | null; onRead: (fil
     try {
       const list = await readPlaylistFile(file, (done) => mounted.current && setProgress(done));
       // Chi ha chiuso il foglio a metà ha cambiato idea.
-      if (mounted.current) onRead(list);
+      if (mounted.current) await onRead(list);
     } catch (e) {
       if (mounted.current) setFailure(e instanceof XtreamError ? e : new XtreamError("file-non-valido"));
     }

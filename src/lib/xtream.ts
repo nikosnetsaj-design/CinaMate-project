@@ -350,6 +350,14 @@ async function isAlive(server: string, timeoutMs: number, signal?: AbortSignal):
   }
 }
 
+/**
+ * Un no del server. Oltre a 401 e 403 i fornitori usano numeri loro, come 456,
+ * 458 o 884: quelli dello standard finiscono a 451 e a 599.
+ */
+function isRefusal(status: number): boolean {
+  return status === 401 || status === 403 || (status > 451 && status < 500) || status > 599;
+}
+
 async function request(account: XtreamAccount, params: Record<string, string>, options: RequestOptions = {}): Promise<unknown> {
   return (await ask(account, params, options)).value;
 }
@@ -388,7 +396,7 @@ async function ask(
 
   if (answer.bridge === "parola") throw new XtreamError("ponte-chiuso");
   if (answer.bridge === "muto") throw new XtreamError("non-raggiungibile");
-  if (answer.status === 401 || answer.status === 403) throw new XtreamError("rifiutato");
+  if (isRefusal(answer.status)) throw new XtreamError("rifiutato");
   if (answer.status === 429 || answer.status === 503) throw new XtreamError("occupato");
   if (answer.status < 200 || answer.status > 299) throw new XtreamError("non-xtream");
   try {

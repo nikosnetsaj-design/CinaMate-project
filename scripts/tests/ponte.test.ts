@@ -68,6 +68,7 @@ const ROUTES: Record<string, (req: IncomingMessage, res: ServerResponse) => void
   "/giro": (_, res) => res.writeHead(302, { location: "/giro" }).end(),
   "/fuga": (_, res) => res.writeHead(302, { location: "file:///etc/passwd" }).end(),
   "/vietato": (_, res) => res.writeHead(403).end("no"),
+  "/inventato": (_, res) => res.writeHead(884).end("no"),
   "/spento": (_, res) => res.writeHead(522).end(),
   "/infinito.ts": (_, res) => {
     open++;
@@ -121,7 +122,9 @@ for (const [how, base] of [["per nome", byName], ["per numero", byNumber]]) {
   const moved = await ask(at(`${base}/diretta.m3u8`));
   check("un rimando a un numero, senza estensione, resta una playlist", moved.headers.get("content-type") === "application/vnd.apple.mpegurl" && (await moved.text()).split("\n")[1] === at(`${byNumber}/gettone/uno.ts`));
 
-  check("un no del server resta un no", (await ask(at(`${base}/vietato`))).status === 403 && (await ask(at(`${base}/manca`))).status === 404);
+  const refusals = await Promise.all(["/vietato", "/manca", "/inventato"].map((path) => ask(at(`${base}${path}`))));
+  const said = refusals.map((r) => `${r.status} ${r.headers.get(BRIDGE_HEADER)}`).join(", ");
+  check("un no del server resta un no, anche con un numero che non esiste", said === "403 ok, 404 ok, 403 ok", said);
   const lost = await Promise.all(["/giro", "/fuga", "/spento"].map((path) => ask(at(`${base}${path}`))));
   check("giri a vuoto, rimandi strani e server spenti: non risponde", lost.every((r) => r.status === 502 && r.headers.get(BRIDGE_HEADER) === "muto"), lost.map((r) => r.status).join(" "));
 

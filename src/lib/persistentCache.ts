@@ -103,22 +103,25 @@ function idbRead(key: string): Promise<StoredEntry | undefined> {
   );
 }
 
-function idbWrite(entry: StoredEntry): Promise<void> {
+/** Vero quando il dato è sul disco, e non prima: chi chiude la pagina lo ritrova. */
+function idbWrite(entry: StoredEntry): Promise<boolean> {
   return openDb().then(
     (db) =>
-      new Promise<void>((resolve) => {
+      new Promise<boolean>((resolve) => {
         if (!db) {
-          resolve();
+          resolve(false);
           return;
         }
         try {
-          const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(entry);
-          request.onsuccess = () => resolve();
-          // Lo spazio esaurito è l'errore probabile qui, ed è innocuo: la
-          // memoria ha già il dato, il prossimo avvio lo richiederà alla rete.
-          request.onerror = () => resolve();
+          const tx = db.transaction(STORE, "readwrite");
+          tx.oncomplete = () => resolve(true);
+          // Lo spazio esaurito è l'errore probabile qui, e quasi sempre è
+          // innocuo: la memoria ha già il dato, il prossimo avvio lo richiederà
+          // alla rete. Chi la rete non ce l'ha lo sa da `save`.
+          tx.onabort = () => resolve(false);
+          tx.objectStore(STORE).put(entry);
         } catch {
-          resolve();
+          resolve(false);
         }
       }),
   );
@@ -185,11 +188,17 @@ export class TieredCache<T> {
    * chiama ha già il dato in mano e non deve restare fermo per un archivio.
    */
   set(key: string, value: T, ttlMs = this.ttlMs): void {
+    void this.save(key, value, ttlMs);
+  }
+
+  /**
+   * Come `set`, per quello che la rete non può ridare: finisce quando il dato è
+   * sul disco, e dice falso se non ci sta. In memoria c'è comunque.
+   */
+  save(key: string, value: T, ttlMs = this.ttlMs): Promise<boolean> {
     const expires = Date.now() + ttlMs;
     this.memory.set(key, { value, expires });
-    void idbWrite({ key: this.full(key), value, expires }).catch(() => {
-      /* già ingoiato dentro idbWrite */
-    });
+    return idbWrite({ key: this.full(key), value, expires });
   }
 
   /** Dimentica una voce su entrambi i livelli. */

@@ -840,7 +840,7 @@ per gli elenchi né per i video. Prima di arrendersi si prova se risponde in
 
 | | Con il file dell'elenco | Con un [ponte tuo](docs/LETTORE-DI-PAGINE.md) |
 |---|---|---|
-| Cosa serve | niente | un account Cloudflare gratuito, una volta |
+| Cosa serve | un fornitore che dà il file: qualcuno ha smesso | un account Cloudflare gratuito, una volta |
 | Come | «Scarica l'elenco» apre il link in una scheda a parte, dove il divieto non vale; il file scaricato si sceglie da CineMate | un piccolo programma parla `https` con CineMate e `http` con il server |
 | Elenchi | quelli del file: per averli nuovi se ne carica un altro. Niente guida | aggiornati da soli, con la guida |
 | Video | fuori da CineMate: in una scheda di Safari o del browser, in VLC, in Infuse | qui |

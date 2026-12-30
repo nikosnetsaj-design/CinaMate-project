@@ -83,8 +83,8 @@ console.log("— Quando non parte");
   check("una playlist illeggibile non si riprova da sola", errors.describeFailure(unreadable).transient === false);
   const off = [status(404), status(410), unreadable, empty].map((e) => errors.describeFailure(e, true));
   check("canale spento: una frase sola, comunque risponda il server", new Set(off.map((f) => f.message)).size === 1 && off.every((f) => !f.transient && f.retry === true), off[0].message);
-  const denied = [401, 403, 456, 458].map((code) => errors.describeFailure(status(code), true));
-  check("canale rifiutato: lo stesso per ogni 4xx", new Set(denied.map((f) => f.message)).size === 1 && denied.every((f) => !f.transient && f.retry === true) && denied[0].message !== off[0].message, denied[0].message);
+  const denied = [401, 403, 456, 458, 884].map((code) => errors.describeFailure(status(code), true));
+  check("canale rifiutato: lo stesso per ogni 4xx, e per i numeri che non esistono", new Set(denied.map((f) => f.message)).size === 1 && denied.every((f) => !f.transient && f.retry === true) && denied[0].message !== off[0].message, denied[0].message);
   check("un 500 è un inciampo del server, anche in diretta", errors.describeFailure(status(502), true).transient === true);
   check("un film non è un canale: lo stesso 404 dice altro", errors.describeFailure(status(404)).message !== off[0].message);
 

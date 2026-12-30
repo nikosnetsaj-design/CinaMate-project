@@ -141,8 +141,8 @@ export function describeFailure(data: ErrorData, live = false): PlayerFailure {
 /**
  * Un canale che non parte. Le stesse risposte vogliono dire altro che per un file
  * tuo: non c'è un indirizzo da correggere, c'è un canale spento, o un abbonamento
- * già in uso. Per quest'ultimo i server usano numeri a caso fra i 400, non solo
- * il 403.
+ * già in uso. Per quest'ultimo i server usano numeri a caso fra i 400, o numeri
+ * che non esistono, non solo il 403.
  */
 function describeChannelFailure(data: ErrorData, status: number): PlayerFailure | null {
   if (data.type !== Hls.ErrorTypes.NETWORK_ERROR) return null;
@@ -155,7 +155,7 @@ function describeChannelFailure(data: ErrorData, status: number): PlayerFailure 
       retry: true,
     };
   }
-  if (status >= 400 && status < 500) {
+  if ((status >= 400 && status < 500) || status > 599) {
     return {
       message: t("player_playerErrors.il_server_rifiuta_il_canale"),
       hint: t("player_playerErrors.o_non_e_compreso"),

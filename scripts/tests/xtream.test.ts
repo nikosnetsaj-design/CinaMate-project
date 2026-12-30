@@ -47,7 +47,11 @@ function serve(handler: (url: URL, init?: RequestInit) => Reply) {
     const answer = await handler(new URL(String(input)), init);
     if (typeof answer === "function") return (answer as () => never)();
     const raw = answer as { status?: number; body?: string; headers?: Record<string, string> };
-    if (raw && typeof raw === "object" && typeof raw.body === "string") return new Response(raw.body, { status: raw.status, headers: raw.headers });
+    if (raw && typeof raw === "object" && typeof raw.body === "string") {
+      // Dalla rete può arrivare un numero che `new Response` non accetta.
+      if ((raw.status ?? 200) > 599) return Object.defineProperty(new Response(raw.body), "status", { value: raw.status });
+      return new Response(raw.body, { status: raw.status, headers: raw.headers });
+    }
     return new Response(JSON.stringify(answer), { status: 200 });
   };
 }
@@ -139,8 +143,14 @@ console.log("— L'accesso");
   check("la prova di vita non porta le credenziali", calls.filter((c) => !c.includes("player_api.php")).every((c) => !c.includes("mario") && !c.includes("segreto")), calls.join(" "));
   serve(() => ({ status: 200, body: "<html>ciao</html>" }));
   check("una pagina qualunque non è Xtream", (await reason(x.connectXtream({ ...input, address: SERVER }, { viaReader: false }))) === "non-xtream");
-  serve(() => ({ status: 403, body: "no" }));
-  check("403 è un rifiuto", (await reason(x.connectXtream({ ...input, address: SERVER }, { viaReader: false }))) === "rifiutato");
+  const saidBy = async (status: number) => {
+    serve(() => ({ status, body: "no" }));
+    return `${status} ${await reason(x.connectXtream({ ...input, address: SERVER }, { viaReader: false }))}`;
+  };
+  const refusals = [await saidBy(401), await saidBy(403), await saidBy(456), await saidBy(458), await saidBy(884)];
+  check("un rifiuto si riconosce, anche con i numeri inventati dai fornitori", refusals.every((r) => r.endsWith(" rifiutato")), refusals.join(", "));
+  const others = [await saidBy(400), await saidBy(404), await saidBy(500)];
+  check("il resto no: lì può essere sbagliata la porta", others.every((r) => r.endsWith(" non-xtream")), others.join(", "));
   serve(() => ({ user_info: { auth: 0 } }));
   await reason(x.connectXtream(input, { viaReader: false, securePage: true }));
   check("dopo un no alle credenziali non si riprova sulle altre porte", calls.length === 1, `${calls.length} chiamate`);

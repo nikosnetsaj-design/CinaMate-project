@@ -46,6 +46,9 @@ function answer(action: string | null): unknown {
   }
 }
 
+/** Un elenco vero è grande, e a scriverlo sul disco ci vuole tempo. */
+const FILLER = 20_000;
+
 const playlistFile = (origin: string) => `#EXTM3U
 #EXTINF:-1 tvg-id="" tvg-name="Canale Uno" tvg-logo="" group-title="Generalisti",Canale Uno
 ${origin}/live/${USER}/${PASSWORD}/101.ts
@@ -53,6 +56,7 @@ ${origin}/live/${USER}/${PASSWORD}/101.ts
 ${origin}/live/${USER}/${PASSWORD}/102.ts
 #EXTINF:-1 tvg-id="" tvg-name="IT - Il Padrino (1972) FHD" tvg-logo="" group-title="Film",IT - Il Padrino (1972) FHD
 ${origin}/movie/${USER}/${PASSWORD}/501.mp4
+${Array.from({ length: FILLER }, (_, i) => `#EXTINF:-1 tvg-logo="" group-title="Film",Riempitivo ${i}\n${origin}/movie/${USER}/${PASSWORD}/${1000 + i}.mp4`).join("\n")}
 `;
 
 function xtreamServer(): Server {
@@ -226,10 +230,21 @@ test("da una pagina https, un server che parla solo http: prima il file, poi il 
     context.on("page", (tab) => tab.on("download", done));
   });
   await page.getByRole("link", { name: "Scarica l'elenco" }).click();
+  // Chi va via appena può deve ritrovare tutto: la pagina si ricarica nel momento
+  // in cui l'account è salvato, e l'elenco deve esserci già.
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      write.call(this, key, value);
+      if (key === "cinemate:xtream:v1") location.reload();
+    };
+  });
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Scegli il file" }).click();
+  const reloaded = page.waitForEvent("load");
   await (await chooser).setFiles(await (await list).path());
-  await expect(page).toHaveURL(/\/canali$/);
+  await reloaded;
+  await page.goto(`${SECURE_HOME}/canali`);
   await expect(page.getByText("2 canali")).toBeVisible();
   await page.getByRole("button", { name: "Canale Uno Generalisti" }).click();
   await expect(page.getByText("il video si apre fuori da CineMate")).toBeVisible();
