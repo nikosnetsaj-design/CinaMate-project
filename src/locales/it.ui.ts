@@ -2350,6 +2350,7 @@ const itUi = {
   "player_playerErrors.il_server_risponde_senza_video": "Il server risponde, ma senza il video. Riprova più tardi, o aggiorna l’elenco: il canale può essere cambiato.",
   "player_playerErrors.il_server_rifiuta_il_canale": "Il server rifiuta questo canale.",
   "player_playerErrors.o_non_e_compreso": "O non è compreso nell’abbonamento, o l’abbonamento è già in uso su un altro dispositivo.",
+  "player_Overlays.non_arriva_audio": "Non arriva audio: forse il browser non legge questo formato.",
 } as const;
 
 export default itUi;

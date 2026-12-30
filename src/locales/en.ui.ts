@@ -2352,6 +2352,7 @@ const enUi: Record<keyof typeof itUi, string> = {
   "player_playerErrors.il_server_risponde_senza_video": "The server answers, but without the video. Try again later, or refresh the list: the channel may have changed.",
   "player_playerErrors.il_server_rifiuta_il_canale": "The server refuses this channel.",
   "player_playerErrors.o_non_e_compreso": "Either it isn’t part of your subscription, or the subscription is already in use on another device.",
+  "player_Overlays.non_arriva_audio": "No sound: the browser may not be able to read this format.",
 };
 
 export default enUi;

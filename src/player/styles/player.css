@@ -798,6 +798,9 @@
   /* On a phone the bar would sit on top of the scrub controls it is meant to
      explain; the picture is the only place with room left. */
   .pv-resume-bar { left: 12px; right: 12px; max-width: none; }
+  /* Una frase intera non sta accanto al suo pulsante: gli va sopra. */
+  .pv-resume-bar--long { flex-wrap: wrap; justify-content: space-between; row-gap: 8px; }
+  .pv-resume-bar--long .pv-resume-text { flex: 1 1 100%; }
   .pv-autoskip-note { right: 12px; }
 }
 

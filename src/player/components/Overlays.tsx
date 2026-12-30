@@ -6,7 +6,7 @@ import type { Recommendation } from '../services/recommendationService';
 import type { GestureFeedback } from '../hooks/usePlayerGestures';
 import { AUTOPLAY_COUNTDOWN_SEC } from '../hooks/usePlaybackExtras';
 import type { PlayerFailure } from '../services/playerErrors';
-import { ErrorIcon } from './Icons';
+import { CloseIcon, ErrorIcon } from './Icons';
 import { t } from "../../lib/i18n";
 
 const MARKER_LABELS: Record<SkipMarker['type'], string> = {
@@ -128,6 +128,23 @@ export function ErrorOverlay({
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Il video va ma non si sente niente: il perché, e la strada per sentirlo. */
+export function SilentAudioBar({ onOpenElsewhere, onDismiss }: { onOpenElsewhere?: () => void; onDismiss: () => void }) {
+  return (
+    <div className="pv-resume-bar pv-resume-bar--long" role="status">
+      <span className="pv-resume-text">{t("player_Overlays.non_arriva_audio")}</span>
+      {onOpenElsewhere && (
+        <button type="button" className="pv-resume-action" onClick={onOpenElsewhere}>
+          {t("player_Overlays.apri_in_un_altra_app")}
+        </button>
+      )}
+      <button type="button" className="pv-icon-btn pv-resume-close" aria-label={t("player_ResumeBar.chiudi")} onClick={onDismiss}>
+        <CloseIcon />
+      </button>
     </div>
   );
 }

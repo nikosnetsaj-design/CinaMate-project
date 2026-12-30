@@ -8,6 +8,7 @@ import { usePlayerStats } from '../hooks/usePlayerStats';
 import { useProgressSaver } from '../hooks/useProgressSaver';
 import { useMediaSession } from '../hooks/useMediaSession';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { useSilentAudio } from '../hooks/useSilentAudio';
 import { useSleepTimer } from '../hooks/useSleepTimer';
 import { getResumePosition } from '../services/statsAndHistory';
 import { getPlaybackPrefs, setPlaybackPrefs, PREFS_EVENT, type PlaybackPrefs } from '../services/playbackPrefs';
@@ -31,7 +32,7 @@ import type { PlaylistEntry } from './EpisodesPanel';
 import type { SeriesEpisodesProps } from './SeriesEpisodes';
 import ClipSheet from './ClipSheet';
 import type { ClipResult } from './ClipSheet';
-import { SkipButton, PostPlayOverlay, ErrorOverlay, SubtitleOverlay, EndScreenRecommendations, GestureOverlay, AutoSkipNote } from './Overlays';
+import { SkipButton, PostPlayOverlay, ErrorOverlay, SilentAudioBar, SubtitleOverlay, EndScreenRecommendations, GestureOverlay, AutoSkipNote } from './Overlays';
 import ResumeBar from './ResumeBar';
 import ShortcutsHelp from './ShortcutsHelp';
 import type { Recommendation } from '../services/recommendationService';
@@ -255,6 +256,9 @@ export default function VideoPlayer({
   const cast = useCast(player.videoRef, content);
   // I minuti contati sono quelli dei titoli: un canale lasciato acceso non lo è.
   usePlayerStats(player.isPlaying && !live);
+
+  // Solo per i file: di un flusso HLS è hls.js a dire che l'audio non si legge.
+  const [silentAudio, dismissSilentAudio] = useSilentAudio(player.videoRef, content.manifestUrl, content.format === 'file');
 
   const [isDownloaded, setIsDownloaded] = useState(false);
   useEffect(() => {
@@ -550,7 +554,11 @@ export default function VideoPlayer({
             </div>
           )}
 
-          {!askedForPoint && resumeSec > 30 && !resumeDismissed && player.duration > 0 && player.currentTime < resumeSec + 12 && (
+          {silentAudio && !player.failure && (
+            <SilentAudioBar onOpenElsewhere={onOpenElsewhere} onDismiss={dismissSilentAudio} />
+          )}
+
+          {!silentAudio && !askedForPoint && resumeSec > 30 && !resumeDismissed && player.duration > 0 && player.currentTime < resumeSec + 12 && (
             <ResumeBar
               positionSec={resumeSec}
               onRestart={() => {
